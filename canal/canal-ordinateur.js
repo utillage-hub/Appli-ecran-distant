@@ -107,5 +107,5 @@
       infos: function () { return K && K.crypto ? { renouv: K.crypto.renouv, n: K.crypto.nEnvoi } : null; }
     };
   }
-  racine.CanalOrdinateur = { version: "0.1.0", creer: creer };
+  racine.CanalOrdinateur = { version: "0.1.1", creer: creer };
 })(typeof window !== "undefined" ? window : globalThis);

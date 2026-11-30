@@ -166,5 +166,5 @@
       adresse: function () { try { return NBC ? crochets(NBC.adresse()) : ""; } catch (e) { return ""; } }
     };
   }
-  racine.CanalTelephone = { version: "0.1.0", creer: creer, android: android };
+  racine.CanalTelephone = { version: "0.1.1", creer: creer, android: android };
 })(typeof window !== "undefined" ? window : globalThis);

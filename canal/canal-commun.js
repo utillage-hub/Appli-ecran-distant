@@ -90,5 +90,5 @@
   };
   Session.prototype.effacer = function () { zero(this.racine); this.envoi.effacer(); this.recep.effacer(); if (this.prec) this.prec.effacer(); this.prec = null; };
 
-  racine.CanalCommun = { version: "0.1.0", b64: b64, unb64: unb64, zero: zero, kdf: kdf, code6: code6, Chaine: Chaine, Session: Session, MAX_SAUT: MAX_SAUT };
+  racine.CanalCommun = { version: "0.1.1", b64: b64, unb64: unb64, zero: zero, kdf: kdf, code6: code6, Chaine: Chaine, Session: Session, MAX_SAUT: MAX_SAUT };
 })(typeof window !== "undefined" ? window : globalThis);

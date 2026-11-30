@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 0.1.1 — 30/11/2026
+- Page de l'ordinateur : la barre « Connecté au téléphone · Déconnecter » est posée en haut,
+  sur toute la largeur, et l'application s'affiche dessous : elle ne cache plus rien de
+  l'application (avant, elle flottait en bas à gauche, par-dessus). Texte raccourci sous 360 px.
+- Le texte du QR affiché est exposé dans `window.CANAL_QR` (essais automatisés).
+- Vérifié de bout en bout avec Mes comptes : l'index Android réel sur le téléphone, la page
+  ordinateur servie par un serveur d'essai qui imite `CanalServeur`, saisie et suppression
+  dans les deux sens, coupure franche.
+
 ## 0.1.0 — 30/11/2026
 - **Canal chiffré sorti de Mes comptes** (`canal/`), en partie nettement séparée : commun,
   téléphone, ordinateur. Messages dans le désordre acceptés (clés « sautées », une seule
