@@ -1,0 +1,32 @@
+# État d'avancement — Appli-ecran-distant
+
+Mis à jour le 30/11/2026.
+
+| Étape (ordre de `CLAUDE.md`) | État |
+|---|---|
+| 1. Canal chiffré sorti de Mes comptes, dans `canal/` | **Fait** — 0.1.0, puis 0.1.1 |
+| ↳ Mes comptes branché dessus, visualisation web vérifiée | **Fait** — Mes comptes v2.30 embarque le canal 0.1.1 (`VERSION_CANAL`), essai de bout en bout 15/15 |
+| 2. Flux d'images chiffré, mode application | À faire |
+| 3. Cadence mesurée sur un Android 7 | À faire |
+| 4. Son, puis spectateurs multiples | À faire |
+| 5. Mode écran complet (trois régimes de service) | À faire |
+| 6. Pilotage | Plus tard |
+
+## Ce que le canal sait faire aujourd'hui
+
+- Appairage par QR `MCW1.<sid>.<pubPC>`, code à 6 chiffres confirmé sur le téléphone.
+- Une clé par message (chaînes « a » et « b »), messages dans le désordre acceptés,
+  rejeu refusé, nouvel échange X25519 toutes les 5 min.
+- **L'application hôte entière sur l'ordinateur** : la page ordinateur charge la même page
+  que le téléphone et lui donne un pont distant du même nom (`_hote`, `_pont`). Une seule
+  interface à développer et à déboguer.
+- Synchronisation par numéros de révision renvoyés au `_ping`.
+- Serveur Android générique (`CanalServeur`, `CanalPont` = « NBCanal »), Wi-Fi ou partage de
+  connexion, IPv4 et IPv6.
+
+## Applications qui l'embarquent
+
+| Application | Version du canal | Depuis |
+|---|---|---|
+| Mes comptes | 0.1.1 | v2.30 (30/11/2026) |
+| Caisse à Outils | — | pas encore |
