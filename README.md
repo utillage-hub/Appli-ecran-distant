@@ -10,8 +10,10 @@ Il doit pouvoir **tourner seul**, et Mes comptes vient s'y brancher en abandonna
 
 ## État
 
-**Ossature seulement.** Rien n'est codé. Le brief complet est dans le projet Claude
-« Application Android », document `claude/ecran-distant-brief.md`.
+**0.1.0 : le canal chiffré est en place** et Mes comptes s'y branche : l'ordinateur affiche
+**l'application entière du téléphone**, la même interface, par un pont distant chiffré (voir
+`docs/PONT.md`). Le flux d'images (écran complet) reste à faire. Brief complet dans le projet
+Claude « Application Android », document `claude/ecran-distant-brief.md`.
 
 ## Ce qui est décidé
 
@@ -82,8 +84,11 @@ applications** (sans permission), et ailleurs un **service d'accessibilité** An
 
 ```
 canal/            le canal chiffré : QR, X25519, cliquet, sessions. Utilisable seul
-web/              la page servie à l'ordinateur
-java/fr/utillage/ecran/   serveur HTTP, capture, son, service de premier plan
-demo/             application de démonstration
-tests/            essais du canal hors Android
+web/              la page servie à l'ordinateur (connexion + application du téléphone)
+java/fr/utillage/ecran/   serveur HTTP et pont NBCanal (capture, son : à venir)
+outils/           construire.py → dist/
+dist/             les fichiers que les applications recopient
+docs/PONT.md      le contrat avec l'application hôte
+demo/             démonstration (navigateur)
+tests/            essais du canal hors Android (node tests/essais.js)
 ```

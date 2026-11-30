@@ -1,5 +1,4 @@
 # tests
 
-Essais du canal hors Android : poignée de main, cliquet, rejeu refusé, renouvellement de clés.
-
-*Vide pour l'instant.*
+`node tests/essais.js` : chaînes de clés, désordre, rejeu, altération, renouvellement,
+poignée de main complète, pont synchrone, méthode refusée, révisions, coupures.

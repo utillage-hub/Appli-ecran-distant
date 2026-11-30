@@ -1,0 +1,75 @@
+/* Essais du canal hors Android : node tests/essais.js */
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const R = p => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+globalThis.window = globalThis; globalThis.self = globalThis;
+vm.runInThisContext(R("canal/lib/nacl-fast.min.js"));
+vm.runInThisContext(R("canal/canal-commun.js")); vm.runInThisContext(R("canal/canal-telephone.js")); vm.runInThisContext(R("canal/canal-ordinateur.js"));
+const C = CanalCommun; let ok = 0, ko = 0;
+const t = (nom, v, info) => { if (v) { ok++; console.log("  ✓ " + nom); } else { ko++; console.log("  ✗ " + nom + (info ? " — " + info : "")); } };
+const dort = ms => new Promise(r => setTimeout(r, ms));
+
+(async () => {
+  console.log("Chaînes de clés");
+  const rac = nacl.randomBytes(32), A = new C.Session(rac.slice(), "pc"), B = new C.Session(rac.slice(), "tel");
+  const m1 = A.chiffrer({ op: "x", v: 1 }), m2 = A.chiffrer({ op: "x", v: 2 }), m3 = A.chiffrer({ op: "x", v: 3 });
+  t("message ouvert", (B.ouvrir(m1) || {}).v === 1);
+  t("désordre accepté (3 avant 2)", (B.ouvrir(m3) || {}).v === 3 && (B.ouvrir(m2) || {}).v === 2);
+  t("rejeu refusé", B.ouvrir(m2) === null && B.ouvrir(m1) === null);
+  const m4 = A.chiffrer({ v: 4 }); const faux = { ...m4, box: m4.box.slice(0, -4) + "AAAA" };
+  t("message altéré refusé sans dégât", B.ouvrir(faux) === null && (B.ouvrir(m4) || {}).v === 4);
+  const r1 = B.chiffrer({ d: 1 }); t("réponse ouverte", (A.ouvrir(r1) || {}).d === 1);
+  const k1 = A.envoi.ck.slice(); A.chiffrer({}); t("clé changée à chaque message", A.envoi.ck.some((x, i) => x !== k1[i]));
+  // renouvellement
+  const kpa = nacl.box.keyPair(), kpb = nacl.box.keyPair();
+  const avant = B.chiffrer({ d: "avant" });
+  B.basculer(nacl.box.before(kpa.publicKey, kpb.secretKey), A.nEnvoi + 1); A.basculer(nacl.box.before(kpb.publicKey, kpa.secretKey), B.nEnvoi + 1);
+  t("après renouvellement : échange", (B.ouvrir(A.chiffrer({ v: 9 })) || {}).v === 9 && (A.ouvrir(B.chiffrer({ d: 8 })) || {}).d === 8);
+  t("message en route avant renouvellement accepté", (A.ouvrir(avant) || {}).d === "avant");
+  t("code à 6 chiffres", /^\d{6}$/.test(C.code6(rac, kpa.publicKey, kpb.publicKey)));
+
+  console.log("Poignée de main complète");
+  const fichiers = { "a.txt": "bonjour" }; let confirmer = true, evts = [];
+  const tel = CanalTelephone.creer({
+    confirmer: async () => confirmer, etat: (e, i) => evts.push(e + (i.raison ? ":" + i.raison : "")),
+    appel: async (op, a) => { if (op === "somme") return a.x + a.y; throw new Error("inconnu"); },
+    appelSync: (op, a) => op === "somme" ? a.x + a.y : null,
+    revisions: () => ({ a: fichiers.rev || 0 }), silence: 6000,
+    pont: { objet: () => ({ lire: p => fichiers[p] || "", ecrire: (p, v) => { fichiers[p] = v; return true; }, cacher: () => "x" }), methodes: ["lire", "ecrire"], apres: (m) => { if (m === "ecrire") fichiers.rev = (fichiers.rev || 0) + 1; } }
+  });
+  tel.demarrer();
+  let qr = "", code = "", connecte = false, coupe = "", revs = [];
+  const pc = CanalOrdinateur.creer({
+    transport: async (ch, c) => JSON.parse(JSON.stringify(await tel.traiter(ch, JSON.parse(JSON.stringify(c))))),
+    transportSync: (ch, c) => JSON.parse(JSON.stringify(tel.traiterSync(ch, JSON.parse(JSON.stringify(c))))),
+    surQR: x => { qr = x; }, surCode: c => { code = c; }, surConnecte: () => { connecte = true; }, surCoupe: r => { coupe = r; }, surRevision: r => revs.push(r)
+  });
+  await pc.demarrer();
+  t("QR affiché", /^MCW1\./.test(qr));
+  t("QR étranger refusé", !(await tel.appairer("MCW1.AAAAAAAAAAAAAAAAAAAAAA." + "B".repeat(43))).ok);
+  const pa = await tel.appairer(qr); await dort(2300);
+  t("même code des deux côtés", code && code === tel.sessions()[0].code, code);
+  await dort(2100);
+  t("connecté après confirmation", connecte && pc.etat() === "app");
+  t("appel asynchrone", await pc.appel("somme", { x: 2, y: 3 }) === 5);
+  t("pont synchrone (lecture)", pc.appelSync("_pont", { m: "lire", args: ["a.txt"] }) === "bonjour");
+  let refuse = false; try { pc.appelSync("_pont", { m: "cacher", args: [] }); } catch (e) { refuse = /refusée/.test(e.message); }
+  t("méthode hors liste refusée", refuse);
+  pc.appelSync("_pont", { m: "ecrire", args: ["a.txt", "salut"] });
+  t("écriture arrivée sur le téléphone", fichiers["a.txt"] === "salut");
+  await dort(2200); await dort(2200);
+  t("révision signalée à l'ordinateur", revs.length >= 1, JSON.stringify(revs));
+  // appels en parallèle : asynchrone en route + synchrone
+  const enRoute = pc.appel("somme", { x: 1, y: 1 }); const s2 = pc.appelSync("_pont", { m: "lire", args: ["a.txt"] });
+  t("asynchrone et synchrone mêlés", (await enRoute) === 2 && s2 === "salut");
+  pc.renouvelerMaintenant();
+  t("renouvellement des clés", tel.sessions()[0].crypto.renouv === 1 && pc.infos().renouv === 1);
+  t("échanges après renouvellement", await pc.appel("somme", { x: 4, y: 4 }) === 8 && pc.appelSync("_pont", { m: "lire", args: ["a.txt"] }) === "salut");
+  console.log("Coupures");
+  tel.reseau(false); await dort(4500);
+  t("Wi-Fi quitté : session close des deux côtés", !tel.sessions().length && /répond plus|Wi-Fi/.test(coupe), coupe);
+  tel.reseau(true); await dort(2500);
+  confirmer = false; await tel.appairer(qr); await dort(300);
+  t("code refusé : pas de connexion", !tel.sessions().length);
+  tel.arreter(); process.exit(ko ? 1 : 0);
+})().then(() => {}, e => { console.log("ERREUR", e); process.exit(1); }).finally(() => console.log(`\n${ok} réussis, ${ko} échoués`));

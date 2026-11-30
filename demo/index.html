@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Canal chiffré — démonstration</title>
+<style>body{margin:0;font:15px/1.4 system-ui,sans-serif;background:#e9ebf2;color:#161a26}header{padding:10px 16px;background:#fff;border-bottom:1px solid #dce0e8}header b{margin-right:12px}
+.cols{display:flex;flex-wrap:wrap;padding:12px}.col{margin:6px;background:#fff;border:1px solid #dce0e8;border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.tel{width:360px;max-width:100%;height:680px}.pc{flex:1 1 520px;min-width:300px;height:680px}.col>p{margin:0;padding:8px 12px;font-weight:700;border-bottom:1px solid #dce0e8;background:#f7f8fb}
+.col iframe{flex:1;border:0;width:100%}.bar{padding:8px;border-top:1px solid #dce0e8;display:flex;flex-wrap:wrap}.bar button{margin:3px;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid #dce0e8;background:#fff;font-weight:600}
+#conf{position:fixed;left:50%;top:30%;transform:translateX(-50%);background:#fff;border:2px solid #2f3fa0;border-radius:16px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.25);text-align:center}#conf b{display:block;font:700 2rem ui-monospace,monospace;color:#2f3fa0;margin:8px 0}#etat{color:#5a6175}</style></head>
+<body><header><b>Canal chiffré — démonstration</b><span id="etat">Le téléphone attend un ordinateur.</span></header>
+<div class="cols"><div class="col tel"><p>📱 Téléphone</p><iframe id="appTel" src="appli.html" title="Application sur le téléphone"></iframe>
+<div class="bar"><button id="scan">📷 Scanner le QR de l'ordinateur</button><button id="wifi">📶 Couper le Wi-Fi</button></div></div>
+<div class="col pc"><p>🖥 Ordinateur</p><iframe id="pc" title="Page de l'ordinateur"></iframe><div class="bar"><button id="veille">💤 Mettre l'ordinateur en veille (15 s)</button><button id="cle">🔑 Renouveler les clés</button></div></div></div>
+<div id="conf" hidden><div>L'ordinateur affiche-t-il ce code ?</div><b id="code"></b><button id="non">Différent : refuser</button> <button id="oui">Identique : autoriser</button></div>
+<script src="../dist/canal-telephone.js"></script>
+<script>
+// Le « pont natif » du téléphone de démonstration : un petit stockage de fichiers en mémoire.
+var FICHIERS = { "notes.json": JSON.stringify(["Exemple : acheter du pain"]) }, REV = 0;
+var PONT = { readText: function (p) { return FICHIERS[p] || ""; }, writeText: function (p, v) { FICHIERS[p] = String(v); REV++; return true; } };
+window.DEMO_PONT = PONT; document.getElementById("appTel").addEventListener("load", function () { try { this.contentWindow.demoRedessiner(); } catch (e) { } });
+document.getElementById("appTel").addEventListener("load", function () { /* la page s'est déjà dessinée avec le pont */ });
+var QRTXT = "", wifi = true, $ = function (i) { return document.getElementById(i); };
+var tel = CanalTelephone.creer({
+  confirmer: function (code) { return new Promise(function (ok) { $("code").textContent = code.slice(0, 3) + " " + code.slice(3); $("conf").hidden = false; $("oui").onclick = function () { $("conf").hidden = true; ok(true); }; $("non").onclick = function () { $("conf").hidden = true; ok(false); }; }); },
+  etat: function (e, i) { $("etat").textContent = e === "connecte" ? "Ordinateur connecté — tout est chiffré." : e === "fin" ? "Coupé : " + (i.raison || "") : e === "renouvellement" ? "Clés renouvelées." : "Comparer les codes…"; },
+  appel: async function (op) { if (op === "_page") return await fetch("appli.html").then(function (r) { return r.text(); }); throw new Error("inconnu"); },
+  hote: function () { return { page: "appli.html", titre: "Carnet", pont: { nom: "AndroidBridge", methodes: ["readText", "writeText"] } }; },
+  revisions: function () { return { notes: REV }; },
+  pont: { objet: function () { return PONT; }, methodes: ["readText", "writeText"], apres: function () { try { $("appTel").contentWindow.demoRedessiner(); } catch (e) { } } }
+});
+tel.demarrer();
+window.canalDemoSync = function (chemin, corps) { return JSON.parse(JSON.stringify(tel.traiterSync(chemin, JSON.parse(JSON.stringify(corps))))); };
+addEventListener("message", async function (e) {
+  var f = $("pc"); if (e.source !== f.contentWindow) return; var m = e.data || {};
+  if (m.canal === "qr") { QRTXT = m.texte; return; }
+  if (m.canal !== "req") return;
+  var out; try { out = { canal: "res", id: m.id, ok: true, corps: JSON.parse(JSON.stringify(await tel.traiter(m.chemin, JSON.parse(JSON.stringify(m.corps))))) }; } catch (er) { out = { canal: "res", id: m.id, ok: false, err: er.message }; }
+  setTimeout(function () { f.contentWindow && f.contentWindow.postMessage(out, "*"); }, 30);
+});
+$("scan").onclick = async function () { if (!QRTXT) return; var r = await tel.appairer(QRTXT); if (!r.ok) $("etat").textContent = r.raison; };
+$("wifi").onclick = function () { wifi = !wifi; tel.reseau(wifi); this.textContent = wifi ? "📶 Couper le Wi-Fi" : "📶 Rallumer le Wi-Fi"; };
+$("veille").onclick = function () { $("pc").contentWindow.postMessage({ canal: "veille", ms: 15000 }, "*"); };
+$("cle").onclick = function () { $("pc").contentWindow.postMessage({ canal: "cle" }, "*"); };
+fetch("../dist/canal-ordinateur.html").then(function (r) { return r.text(); }).then(function (h) { $("pc").srcdoc = h; });
+</script></body></html>

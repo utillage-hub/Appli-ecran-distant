@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-src 'self' about:; worker-src 'none'; form-action 'none'; base-uri 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Connexion au téléphone</title>
+<style>
+:root{--bg:#F3F4F7;--surface:#fff;--ink:#161A26;--muted:#5A6175;--line:#DCE0E8;--accent:#2F3FA0;--accent-ink:#fff;--accent-soft:#E7EAF8;--in:#1B7A4D;--warn:#9A6212;--warn-soft:#FBF0DA}
+@media (prefers-color-scheme:dark){:root{--bg:#0E1118;--surface:#171B25;--ink:#E8EAF1;--muted:#9BA2B6;--line:#2A3040;--accent:#8E9CFF;--accent-ink:#0E1118;--accent-soft:#222A4A;--in:#52C48D;--warn:#E6AF4C;--warn-soft:#352A15;color-scheme:dark}}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+[hidden]{display:none!important}
+.pair{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px 16px}
+.pcard{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:28px;max-width:760px;width:100%;display:flex;flex-wrap:wrap;align-items:center;box-shadow:0 10px 40px rgba(20,25,50,.08)}
+.pcard>*{margin:10px}
+.qr{background:#fff;border-radius:14px;padding:10px;width:260px;height:260px;display:flex;align-items:center;justify-content:center;flex:none}.qr svg{width:100%;height:100%;display:block}
+.txt{flex:1 1 280px;min-width:0}
+h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;padding-left:20px}li{margin:4px 0}
+.lock{display:inline-block;font-size:.85rem;color:var(--in);font-weight:600}
+.vcode{font:700 2.6rem/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;margin:10px 0;color:var(--accent)}
+.muted{color:var(--muted)}.small{font-size:.85rem}
+.off{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:8px 12px;font-weight:600;margin:0 0 10px}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:8px 14px;cursor:pointer;font:600 .9rem system-ui,sans-serif;min-height:40px}
+.btn:hover{border-color:var(--accent)}
+#app{position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;border:0;background:var(--bg)}
+#bar{position:fixed;left:12px;bottom:12px;z-index:5;display:flex;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 4px 4px 12px;box-shadow:0 6px 18px rgba(15,20,40,.18);font:600 .78rem system-ui,sans-serif;color:var(--muted)}
+#bar>*{margin-right:8px}#bar>*:last-child{margin-right:0}
+#bar .btn{min-height:30px;padding:2px 10px;font-size:.78rem;border-radius:999px}
+#bar i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--in)}
+.load{font:600 1rem system-ui,sans-serif;color:var(--muted)}
+@media (max-width:620px){.pcard{padding:18px;justify-content:center}.qr{width:220px;height:220px}}
+@media print{body{display:none}}
+</style>
+</head>
+<body>
+<div id="pair" class="pair"><div class="pcard">
+  <div class="qr" id="qr" aria-label="QR code de connexion"></div>
+  <div class="txt" id="pairTxt">
+    <p class="off" id="off" hidden></p>
+    <h1 id="titre">Connexion au téléphone</h1>
+    <span class="lock">🔒 Connexion chiffrée de bout en bout</span>
+    <ol><li>Sur le téléphone, ouvre l'application (avec ton code s'il y en a un).</li><li>Ouvre l'accès depuis l'ordinateur et touche <b>Scanner le QR code</b>.</li><li>Vise ce QR code, puis compare les codes à 6 chiffres.</li></ol>
+    <p class="muted small">Rien n'est enregistré sur cet ordinateur : tout s'efface à la déconnexion, si l'ordinateur se met en veille ou si le téléphone quitte le Wi-Fi.</p>
+  </div>
+  <div class="txt" id="verTxt" hidden>
+    <h1>Vérifie le code</h1>
+    <p>Le téléphone doit afficher exactement le même code :</p>
+    <div class="vcode" id="vcode">— — —</div>
+    <p class="muted">Confirme sur le téléphone s'il est identique. S'il est différent, refuse : un autre appareil essaie de s'intercaler.</p>
+  </div>
+  <div class="txt" id="loadTxt" hidden><p class="load">Ouverture de l'application du téléphone…</p></div>
+</div></div>
+<div id="bar" hidden><i aria-hidden="true"></i><span id="barTxt">Connecté au téléphone · chiffré</span><button type="button" class="btn" id="bye">Déconnecter</button></div>
+
+<script>/*__NACL__*/</script>
+<script>/*__QR__*/</script>
+<script>/*__CANAL_COMMUN__*/</script>
+<script>/*__CANAL_ORDINATEUR__*/</script>
+<script>
+"use strict";
+/* Page de l'ordinateur : connexion, puis l'application du téléphone elle-même, chargée telle quelle.
+   Son pont natif (ex. AndroidBridge) est remplacé par un pont distant : chaque appel part, chiffré,
+   au vrai pont du téléphone. Une seule interface à développer : celle de l'application. */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var DEMO = window.parent !== window && /^about:/.test(location.href);
+  var ATTENTE = {}, cadre = null, HOTE = null;
+  var transport, transportSync;
+  if (DEMO) {
+    // démonstration : la page est dans un cadre, le « téléphone » est la page parente
+    addEventListener("message", function (e) { var m = e.data; if (e.source !== parent || !m || typeof m !== "object") return; if (m.canal === "res" && ATTENTE[m.id]) { var w = ATTENTE[m.id]; delete ATTENTE[m.id]; clearTimeout(w.t); if (m.ok) w.ok(m.corps); else w.ko(new Error(m.err || "réseau")); } if (m.canal === "veille") canal.geler(m.ms); if (m.canal === "cle") canal.renouvelerMaintenant(); });
+    transport = function (chemin, corps) { return new Promise(function (ok, ko) { var id = Math.random().toString(36).slice(2); ATTENTE[id] = { ok: ok, ko: ko, t: setTimeout(function () { delete ATTENTE[id]; ko(new Error("délai")); }, 6000) }; parent.postMessage({ canal: "req", id: id, chemin: chemin, corps: corps }, "*"); }); };
+    transportSync = function (chemin, corps) { var f = parent.canalDemoSync; if (!f) throw new Error("réseau"); return f(chemin, corps); };
+  }
+  var canal = CanalOrdinateur.creer({
+    transport: transport, transportSync: transportSync,
+    surQR: function (t) { var q = qrcode(0, "M"); q.addData(t); q.make(); $("qr").innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); $("qr").hidden = false; $("pairTxt").hidden = false; $("verTxt").hidden = true; $("loadTxt").hidden = true; if (DEMO) parent.postMessage({ canal: "qr", texte: t }, "*"); },
+    surCode: function (c) { $("vcode").textContent = c.slice(0, 3) + " " + c.slice(3); $("qr").hidden = true; $("pairTxt").hidden = true; $("verTxt").hidden = false; },
+    surConnecte: function () { $("verTxt").hidden = true; $("loadTxt").hidden = false; ouvrirApp(); },
+    surCoupe: function (raison) { fermerApp(); $("pair").hidden = false; if (raison) { $("off").textContent = raison; $("off").hidden = false; } },
+    surRevision: function (rev, avant) { try { if (cadre && cadre.contentWindow.canalChangement) cadre.contentWindow.canalChangement(rev, avant); } catch (e) { } },
+    surInjoignable: function () { $("qr").innerHTML = '<p class="muted" style="color:#555;text-align:center;padding:8px">Le téléphone ne répond pas.<br>Vérifie que l\'accès est activé sur le téléphone et que les deux appareils sont sur le même Wi-Fi.</p>'; }
+  });
+
+  /* Le pont distant : mêmes noms de méthodes que le pont natif du téléphone. */
+  function pontDistant(p) {
+    var o = {};
+    (p.methodes || []).forEach(function (m) { o[m] = function () { return canal.appelSync("_pont", { m: m, args: Array.prototype.slice.call(arguments) }); }; });
+    Object.keys(p.asynchrones || {}).forEach(function (m) {
+      var a = p.asynchrones[m];
+      o[m] = function () { var args = Array.prototype.slice.call(arguments), id = args[a.id || 0]; canal.appel("_pont", { m: m, args: args }).then(function (r) { try { cadre.contentWindow[a.rappel](id, r); } catch (e) { } }, function () { try { cadre.contentWindow[a.rappel](id, null); } catch (e) { } }); };
+    });
+    // « partager un fichier » devient : le télécharger sur cet ordinateur (geste volontaire)
+    Object.keys(p.telecharger || {}).forEach(function (m) {
+      var t = p.telecharger[m];
+      o[m] = function () { var args = Array.prototype.slice.call(arguments), chemin = String(args[t.chemin || 0] || ""); var b = canal.appelSync("_pont", { m: t.lire, args: [chemin] }); if (!b) return false; var bin = atob(b), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); var url = URL.createObjectURL(new Blob([u])), a = document.createElement("a"); a.href = url; a.download = chemin.split("/").pop() || "fichier"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 4000); return true; };
+    });
+    (p.inutiles || []).forEach(function (m) { o[m] = function () { return null; }; });
+    return o;
+  }
+  /* Ce qui empêche l'application d'écrire quoi que ce soit sur l'ordinateur. */
+  var PRELUDE = "(function(){function M(){var d={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}" +
+    "try{Object.defineProperty(window,'localStorage',{value:M()});Object.defineProperty(window,'sessionStorage',{value:M()});Object.defineProperty(window,'indexedDB',{value:undefined});}catch(e){}" +
+    "try{if(navigator.serviceWorker)Object.defineProperty(navigator,'serviceWorker',{value:undefined});}catch(e){}})();";
+  async function ouvrirApp() {
+    try {
+      HOTE = await canal.appel("_hote");
+      if (!HOTE || !HOTE.page) throw new Error("rien à afficher");
+      var html = DEMO ? await canal.appel("_page") : await fetch(HOTE.page, { cache: "no-store", credentials: "omit" }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); });
+      window.CANAL_PONT = pontDistant(HOTE.pont || {});
+      var base = HOTE.page.replace(/[^\/]*$/, "");
+      var tete = '<base href="' + base + '"><style>@media print{body{display:none!important}}</style><script>' + PRELUDE + 'window.CANAL_DISTANT=true;window["' + ((HOTE.pont && HOTE.pont.nom) || "AndroidBridge") + '"]=parent.CANAL_PONT;<\/script>';
+      html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, function (h) { return h + tete; }) : tete + html;
+      cadre = document.createElement("iframe"); cadre.id = "app"; cadre.title = HOTE.titre || "Application du téléphone";
+      cadre.addEventListener("load", function () { try { var w = cadre.contentWindow; ["pointerdown", "keydown", "wheel", "touchstart"].forEach(function (ev) { w.addEventListener(ev, canal.activite, { passive: true, capture: true }); }); w.document.title && (document.title = w.document.title + " · sur l'ordinateur"); } catch (e) { } });
+      document.body.appendChild(cadre); cadre.srcdoc = html;
+      $("pair").hidden = true; $("bar").hidden = false;
+    } catch (e) { canal.couper("L'application n'a pas pu s'ouvrir (" + e.message + ")."); }
+  }
+  function fermerApp() { if (cadre) { try { cadre.srcdoc = ""; } catch (e) { } cadre.remove(); cadre = null; } window.CANAL_PONT = null; HOTE = null; $("bar").hidden = true; document.title = "Connexion au téléphone"; }
+  ["pointerdown", "keydown", "wheel"].forEach(function (ev) { addEventListener(ev, canal.activite, { passive: true }); });
+  $("bye").onclick = function () { canal.couper("Déconnecté. Scanne à nouveau le QR code pour revenir."); };
+  addEventListener("pagehide", function () { canal.couper(""); });
+  window.CANAL = canal;
+  canal.demarrer();
+})();
+</script>
+</body>
+</html>
