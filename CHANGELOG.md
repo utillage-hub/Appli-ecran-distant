@@ -1,5 +1,26 @@
 # Journal des versions
 
+## 0.2.0 — 05/12/2026
+- **Correctif de sécurité du cœur** : les clés des messages arrivés en retard étaient partagées entre
+  une chaîne et sa copie de travail ; ouvrir un message (ou un essai raté) remettait à zéro les clés
+  des autres messages encore en route, qui devenaient illisibles et faisaient couper la session.
+  Les clés sont maintenant recopiées. Deux essais le vérifient.
+- **Le code de l'application passe par le canal chiffré** : nouvelle opération `_fichier` (lue par
+  `NBCanal.lireFichier`, seulement `www/…` et des types de site). La page de l'ordinateur reçoit la
+  page de l'appli et ses scripts par le canal, et les remplace par des URL `blob:` ; les scripts
+  chargés à la demande et les images relatives passent aussi par le canal (`CANAL_URL`).
+  `GET /www/…` n'est plus servi (sauf `servirFichiersEnClair(true)`). Seule la petite page
+  d'appairage reste en clair.
+- **Gros contenus en morceaux** : envois de plus de 170 000 caractères découpés (`_morceau`, chacun
+  chiffré avec sa clé, sous la limite de 256 Ko), grosses réponses découpées (`_suite`). Une photo de
+  plusieurs Mo s'envoie et se relit depuis l'ordinateur.
+- Un ping qui expire pendant un gros échange synchrone n'est plus compté comme une panne ; un appel
+  synchrone réussi prouve que l'ordinateur n'était pas en veille.
+- `surJournal(evt, texte)` côté ordinateur : ce qui se passe, erreurs comprises, pour comprendre une
+  coupure (mémoire seulement).
+- Page de l'ordinateur : explique pourquoi le navigateur affiche « Non sécurisé » alors que tout est chiffré.
+- Serveur : jusqu'à 80 requêtes par seconde (les morceaux), en-tête CSP avec `blob:` pour les scripts.
+
 ## 0.1.1 — 30/11/2026
 - Page de l'ordinateur : la barre « Connecté au téléphone · Déconnecter » est posée en haut,
   sur toute la largeur, et l'application s'affiche dessous : elle ne cache plus rien de

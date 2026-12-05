@@ -16,6 +16,11 @@ const dort = ms => new Promise(r => setTimeout(r, ms));
   t("message ouvert", (B.ouvrir(m1) || {}).v === 1);
   t("désordre accepté (3 avant 2)", (B.ouvrir(m3) || {}).v === 3 && (B.ouvrir(m2) || {}).v === 2);
   t("rejeu refusé", B.ouvrir(m2) === null && B.ouvrir(m1) === null);
+  // plusieurs messages en retard : chacun garde sa clé (bogue des clés partagées, corrigé en 0.2.0)
+  const r5 = A.chiffrer({ v: 5 }), r6 = A.chiffrer({ v: 6 }), r7 = A.chiffrer({ v: 7 }), r8 = A.chiffrer({ v: 8 });
+  t("trois messages en retard, ouverts dans n'importe quel ordre", (B.ouvrir(r8) || {}).v === 8 && (B.ouvrir(r6) || {}).v === 6 && (B.ouvrir(r5) || {}).v === 5 && (B.ouvrir(r7) || {}).v === 7);
+  const r9 = A.chiffrer({ v: 9 }), r10 = A.chiffrer({ v: 10 }), r11 = A.chiffrer({ v: 11 });
+  t("un essai raté n'efface pas les clés en attente", (B.ouvrir(r11) || {}).v === 11 && B.ouvrir(r8) === null && (B.ouvrir(r9) || {}).v === 9 && (B.ouvrir(r10) || {}).v === 10);
   const m4 = A.chiffrer({ v: 4 }); const faux = { ...m4, box: m4.box.slice(0, -4) + "AAAA" };
   t("message altéré refusé sans dégât", B.ouvrir(faux) === null && (B.ouvrir(m4) || {}).v === 4);
   const r1 = B.chiffrer({ d: 1 }); t("réponse ouverte", (A.ouvrir(r1) || {}).d === 1);
@@ -35,6 +40,7 @@ const dort = ms => new Promise(r => setTimeout(r, ms));
     appel: async (op, a) => { if (op === "somme") return a.x + a.y; throw new Error("inconnu"); },
     appelSync: (op, a) => op === "somme" ? a.x + a.y : null,
     revisions: () => ({ a: fichiers.rev || 0 }), silence: 6000,
+    fichier: (c, debut, taille) => { const b = Buffer.from(c === "www/index.html" ? "<html>" + "é".repeat(300000) + "</html>" : "x"); return { t: b.length, b: b.subarray(debut, debut + taille).toString("base64") }; },
     pont: { objet: () => ({ lire: p => fichiers[p] || "", ecrire: (p, v) => { fichiers[p] = v; return true; }, cacher: () => "x" }), methodes: ["lire", "ecrire"], apres: (m) => { if (m === "ecrire") fichiers.rev = (fichiers.rev || 0) + 1; } }
   });
   tel.demarrer();
@@ -57,6 +63,25 @@ const dort = ms => new Promise(r => setTimeout(r, ms));
   t("méthode hors liste refusée", refuse);
   pc.appelSync("_pont", { m: "ecrire", args: ["a.txt", "salut"] });
   t("écriture arrivée sur le téléphone", fichiers["a.txt"] === "salut");
+
+  console.log("Gros contenus et fichiers de l'application");
+  // envoi : 700 000 caractères en morceaux de 120 000 (aucune requête de plus de 256 Ko)
+  const gros = "Z".repeat(700000), id = "essai1"; let tailleMax = 0;
+  for (let i = 0, n = Math.ceil(gros.length / 120000); i < n; i++) { const m = { id, i, n, d: gros.slice(i * 120000, (i + 1) * 120000) }; tailleMax = Math.max(tailleMax, JSON.stringify(m).length); pc.appelSync("_morceau", m); }
+  pc.appelSync("_pont", { m: "ecrire", args: ["gros.txt", { __morceaux: id }] });
+  t("gros envoi reçu entier", fichiers["gros.txt"] === gros && tailleMax < 200000);
+  let manque = false; try { pc.appelSync("_pont", { m: "ecrire", args: ["x", { __morceaux: "absent" }] }); } catch (e) { manque = /manquants/.test(e.message); }
+  t("morceaux manquants refusés", manque);
+  // réception : une réponse de plus de 900 000 caractères arrive en plusieurs suites
+  fichiers["lourd.txt"] = "Q".repeat(2000000);
+  let r = pc.appelSync("_pont", { m: "lire", args: ["lourd.txt"] });
+  let tout = r && r.__morceaux ? [r.premier].concat(Array.from({ length: r.n - 1 }, (_, i) => pc.appelSync("_suite", { id: r.__morceaux, i: i + 1 }))).join("") : r;
+  t("grosse réponse découpée puis recollée", r && r.__morceaux && r.n === 3 && tout === fichiers["lourd.txt"]);
+  // fichiers de l'application
+  const parts = []; let debut = 0, total = 1; while (debut < total) { const f = await pc.appel("_fichier", { chemin: "www/index.html", debut }); total = f.t; const b = Buffer.from(f.b, "base64"); parts.push(b); debut += b.length; }
+  t("page de l'appli reçue par le canal, en morceaux", Buffer.concat(parts).toString() === "<html>" + "é".repeat(300000) + "</html>" && parts.length > 2);
+  let interdit = 0; for (const c of ["../secret.json", "www/../donnees/operations.json", "donnees/operations.json", "www/x.exe"]) { try { await pc.appel("_fichier", { chemin: c }); } catch (e) { if (/refusé/.test(e.message)) interdit++; } }
+  t("fichiers hors de l'appli refusés", interdit === 4);
   await dort(2200); await dort(2200);
   t("révision signalée à l'ordinateur", revs.length >= 1, JSON.stringify(revs));
   // appels en parallèle : asynchrone en route + synchrone

@@ -7,6 +7,7 @@
      options.surCoupe(raison)      tout est effacé ; un nouveau QR suit automatiquement
      options.surRevision(rev)      le téléphone signale des changements (objet de numéros)
      options.surInjoignable()      le téléphone ne répond pas au démarrage
+     options.surJournal(evt, texte) ce qui se passe (erreurs comprises), pour comprendre une coupure
      options.transport(chemin, corps) → Promise(JSON)   (défaut : fetch /api/<chemin>)
      options.transportSync(chemin, corps) → JSON          (défaut : XHR synchrone /api/<chemin>)
      options.renouvellement (5 min)
@@ -32,7 +33,7 @@
     opt = opt || {};
     var transport = opt.transport || fetchJSON, transportSync = opt.transportSync || xhrSync, RENOUV = opt.renouvellement || 5 * 60000;
     var cb = function (nom) { var a = Array.prototype.slice.call(arguments, 1); try { if (opt[nom]) return opt[nom].apply(null, a); } catch (e) { if (racine.console) console.warn("[canal]", nom, e); } };
-    var K = null, ETAT = "arret", ECHECS = 0, DERNIER = Date.now(), ACT = Date.now(), GELE = 0, OCCUPE = false, minuteur = null, REV = null;
+    var K = null, ETAT = "arret", ECHECS = 0, SYNC = 0, DERNIER = Date.now(), ACT = Date.now(), GELE = 0, OCCUPE = false, minuteur = null, REV = null;
 
     function nettoyer() { if (K) { C.zero(K.kp.secretKey); if (K.crypto) K.crypto.effacer(); } K = null; }
     function couper(raison) {
@@ -53,14 +54,14 @@
     function ouvrir(r) {
       if (!r || r.err) throw new Error((r && r.err) || "session");
       if (!K || !K.crypto) throw new Error("session");
-      var m = K.crypto.ouvrir(r); if (!m) throw new Error("message altéré");
+      var m = K.crypto.ouvrir(r); if (!m) { cb("surJournal", "illisible", "n=" + r.n + " attendu=" + K.crypto.recep.idx + " renouv=" + K.crypto.renouv); throw new Error("message altéré"); }
       if (m.err) throw new Error(m.err); return m.d;
     }
     function paquet(op, a) { if (!K || !K.crypto) throw new Error("session"); var m = K.crypto.chiffrer({ op: op, a: a === undefined ? null : a, t: Date.now() }); m.sid = K.sid; return m; }
     async function appel(op, a) { var k0 = K, m = paquet(op, a), r = await transport("rpc", m); if (K !== k0) throw new Error("session"); return ouvrir(r); }
     function appelSync(op, a) {
-      var m = paquet(op, a), r;
-      try { r = transportSync("rpc", m); } catch (e) { setTimeout(function () { if (ETAT === "app") couper("Le téléphone ne répond plus. Scanne à nouveau le QR code."); }, 0); throw e; }
+      var m = paquet(op, a), r; SYNC = Date.now();
+      try { r = transportSync("rpc", m); DERNIER = SYNC = Date.now(); } catch (e) { setTimeout(function () { if (ETAT === "app") couper("Le téléphone ne répond plus. Scanne à nouveau le QR code."); }, 0); throw e; }
       try { return ouvrir(r); } catch (e) { if (/session|altéré/.test(e.message)) setTimeout(function () { couper("Connexion refusée par le téléphone. Scanne à nouveau le QR code."); }, 0); throw e; }
     }
     function renouveler() {
@@ -95,6 +96,10 @@
           }
         }
       } catch (e) {
+        // un gros échange synchrone (fichier en morceaux) bloque la page : le ping en attente
+        // expire sans que le téléphone soit en cause. On ne le compte pas comme un échec.
+        cb("surJournal", "erreur", ETAT + " : " + ((e && (e.name + " " + e.message)) || "?"));
+        if (Date.now() - SYNC < 15000 && (e.name === "AbortError" || /abort|délai/i.test(e.message || ""))) return;
         if (ETAT === "qr" || ETAT === "verif" || ETAT === "app") { ECHECS++; if (/session|altéré/.test(e.message) || ECHECS >= 2) return couper(ETAT === "qr" ? "" : "Le téléphone ne répond plus (Wi-Fi quitté, accès arrêté ou session refusée). Scanne à nouveau le QR code."); }
       } finally { OCCUPE = false; }
     }
@@ -107,5 +112,5 @@
       infos: function () { return K && K.crypto ? { renouv: K.crypto.renouv, n: K.crypto.nEnvoi } : null; }
     };
   }
-  racine.CanalOrdinateur = { version: "0.1.1", creer: creer };
+  racine.CanalOrdinateur = { version: "0.2.0", creer: creer };
 })(typeof window !== "undefined" ? window : globalThis);

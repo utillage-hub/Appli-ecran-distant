@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-src 'self' about:; worker-src 'none'; form-action 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-src 'self' about:; worker-src 'none'; form-action 'none'; base-uri 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<!-- Appli-ecran-distant · canal chiffré · page de l'ordinateur · VERSION_CANAL 0.1.1 · tweetnacl (domaine public), qrcode-generator (MIT) -->
+<!-- Appli-ecran-distant · canal chiffré · page de l'ordinateur · VERSION_CANAL 0.2.0 · tweetnacl (domaine public), qrcode-generator (MIT) -->
 <title>Connexion au téléphone</title>
 <style>
 :root{--bg:#F3F4F7;--surface:#fff;--ink:#161A26;--muted:#5A6175;--line:#DCE0E8;--accent:#2F3FA0;--accent-ink:#fff;--accent-soft:#E7EAF8;--in:#1B7A4D;--warn:#9A6212;--warn-soft:#FBF0DA}
@@ -45,6 +45,7 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
     <span class="lock">🔒 Connexion chiffrée de bout en bout</span>
     <ol><li>Sur le téléphone, ouvre l'application (avec ton code s'il y en a un).</li><li>Ouvre l'accès depuis l'ordinateur et touche <b>Scanner le QR code</b>.</li><li>Vise ce QR code, puis compare les codes à 6 chiffres.</li></ol>
     <p class="muted small">Rien n'est enregistré sur cet ordinateur : tout s'efface à la déconnexion, si l'ordinateur se met en veille ou si le téléphone quitte le Wi-Fi.</p>
+    <p class="muted small">Le navigateur affiche « Non sécurisé » parce que la page arrive par le réseau local en <code>http</code>, sans passer par Internet. Tes données et l'application elle-même voyagent quand même chiffrées, avec une clé par message.</p>
   </div>
   <div class="txt" id="verTxt" hidden>
     <h1>Vérifie le code</h1>
@@ -2392,7 +2393,9 @@ var qrcode = function() {
 
   /* Une chaîne de clés à sens unique. */
   function Chaine(rac, sens, idx) { this.ck = kdf("ck" + sens, rac); this.idx = idx || 1; this.sautees = {}; this.nSaut = 0; }
-  Chaine.prototype.copie = function () { var c = Object.create(Chaine.prototype); c.ck = this.ck.slice(); c.idx = this.idx; c.sautees = {}; for (var k in this.sautees) c.sautees[k] = this.sautees[k]; c.nSaut = this.nSaut; return c; };
+  /* Copie indépendante : les clés sautées sont recopiées, pas partagées. Sinon, effacer l'ancienne chaîne
+     (ou une copie d'essai) remettait à zéro les clés des autres messages encore en route (corrigé en 0.2.0). */
+  Chaine.prototype.copie = function () { var c = Object.create(Chaine.prototype); c.ck = this.ck.slice(); c.idx = this.idx; c.sautees = {}; for (var k in this.sautees) c.sautees[k] = this.sautees[k].slice(); c.nSaut = this.nSaut; return c; };
   Chaine.prototype.effacer = function () { zero(this.ck); for (var k in this.sautees) zero(this.sautees[k]); this.sautees = {}; this.nSaut = 0; };
   /* Clé du message n (ou null). Modifie la chaîne : travailler sur une copie, puis l'adopter si le message s'ouvre. */
   Chaine.prototype.cle = function (n) {
@@ -2447,7 +2450,7 @@ var qrcode = function() {
   };
   Session.prototype.effacer = function () { zero(this.racine); this.envoi.effacer(); this.recep.effacer(); if (this.prec) this.prec.effacer(); this.prec = null; };
 
-  racine.CanalCommun = { version: "0.1.1", b64: b64, unb64: unb64, zero: zero, kdf: kdf, code6: code6, Chaine: Chaine, Session: Session, MAX_SAUT: MAX_SAUT };
+  racine.CanalCommun = { version: "0.2.0", b64: b64, unb64: unb64, zero: zero, kdf: kdf, code6: code6, Chaine: Chaine, Session: Session, MAX_SAUT: MAX_SAUT };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>/* =====================================================================
@@ -2459,6 +2462,7 @@ var qrcode = function() {
      options.surCoupe(raison)      tout est effacé ; un nouveau QR suit automatiquement
      options.surRevision(rev)      le téléphone signale des changements (objet de numéros)
      options.surInjoignable()      le téléphone ne répond pas au démarrage
+     options.surJournal(evt, texte) ce qui se passe (erreurs comprises), pour comprendre une coupure
      options.transport(chemin, corps) → Promise(JSON)   (défaut : fetch /api/<chemin>)
      options.transportSync(chemin, corps) → JSON          (défaut : XHR synchrone /api/<chemin>)
      options.renouvellement (5 min)
@@ -2484,7 +2488,7 @@ var qrcode = function() {
     opt = opt || {};
     var transport = opt.transport || fetchJSON, transportSync = opt.transportSync || xhrSync, RENOUV = opt.renouvellement || 5 * 60000;
     var cb = function (nom) { var a = Array.prototype.slice.call(arguments, 1); try { if (opt[nom]) return opt[nom].apply(null, a); } catch (e) { if (racine.console) console.warn("[canal]", nom, e); } };
-    var K = null, ETAT = "arret", ECHECS = 0, DERNIER = Date.now(), ACT = Date.now(), GELE = 0, OCCUPE = false, minuteur = null, REV = null;
+    var K = null, ETAT = "arret", ECHECS = 0, SYNC = 0, DERNIER = Date.now(), ACT = Date.now(), GELE = 0, OCCUPE = false, minuteur = null, REV = null;
 
     function nettoyer() { if (K) { C.zero(K.kp.secretKey); if (K.crypto) K.crypto.effacer(); } K = null; }
     function couper(raison) {
@@ -2505,14 +2509,14 @@ var qrcode = function() {
     function ouvrir(r) {
       if (!r || r.err) throw new Error((r && r.err) || "session");
       if (!K || !K.crypto) throw new Error("session");
-      var m = K.crypto.ouvrir(r); if (!m) throw new Error("message altéré");
+      var m = K.crypto.ouvrir(r); if (!m) { cb("surJournal", "illisible", "n=" + r.n + " attendu=" + K.crypto.recep.idx + " renouv=" + K.crypto.renouv); throw new Error("message altéré"); }
       if (m.err) throw new Error(m.err); return m.d;
     }
     function paquet(op, a) { if (!K || !K.crypto) throw new Error("session"); var m = K.crypto.chiffrer({ op: op, a: a === undefined ? null : a, t: Date.now() }); m.sid = K.sid; return m; }
     async function appel(op, a) { var k0 = K, m = paquet(op, a), r = await transport("rpc", m); if (K !== k0) throw new Error("session"); return ouvrir(r); }
     function appelSync(op, a) {
-      var m = paquet(op, a), r;
-      try { r = transportSync("rpc", m); } catch (e) { setTimeout(function () { if (ETAT === "app") couper("Le téléphone ne répond plus. Scanne à nouveau le QR code."); }, 0); throw e; }
+      var m = paquet(op, a), r; SYNC = Date.now();
+      try { r = transportSync("rpc", m); DERNIER = SYNC = Date.now(); } catch (e) { setTimeout(function () { if (ETAT === "app") couper("Le téléphone ne répond plus. Scanne à nouveau le QR code."); }, 0); throw e; }
       try { return ouvrir(r); } catch (e) { if (/session|altéré/.test(e.message)) setTimeout(function () { couper("Connexion refusée par le téléphone. Scanne à nouveau le QR code."); }, 0); throw e; }
     }
     function renouveler() {
@@ -2547,6 +2551,10 @@ var qrcode = function() {
           }
         }
       } catch (e) {
+        // un gros échange synchrone (fichier en morceaux) bloque la page : le ping en attente
+        // expire sans que le téléphone soit en cause. On ne le compte pas comme un échec.
+        cb("surJournal", "erreur", ETAT + " : " + ((e && (e.name + " " + e.message)) || "?"));
+        if (Date.now() - SYNC < 15000 && (e.name === "AbortError" || /abort|délai/i.test(e.message || ""))) return;
         if (ETAT === "qr" || ETAT === "verif" || ETAT === "app") { ECHECS++; if (/session|altéré/.test(e.message) || ECHECS >= 2) return couper(ETAT === "qr" ? "" : "Le téléphone ne répond plus (Wi-Fi quitté, accès arrêté ou session refusée). Scanne à nouveau le QR code."); }
       } finally { OCCUPE = false; }
     }
@@ -2559,7 +2567,7 @@ var qrcode = function() {
       infos: function () { return K && K.crypto ? { renouv: K.crypto.renouv, n: K.crypto.nEnvoi } : null; }
     };
   }
-  racine.CanalOrdinateur = { version: "0.1.1", creer: creer };
+  racine.CanalOrdinateur = { version: "0.2.0", creer: creer };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>
@@ -2585,21 +2593,63 @@ var qrcode = function() {
     surConnecte: function () { $("verTxt").hidden = true; $("loadTxt").hidden = false; ouvrirApp(); },
     surCoupe: function (raison) { fermerApp(); $("pair").hidden = false; if (raison) { $("off").textContent = raison; $("off").hidden = false; } },
     surRevision: function (rev, avant) { try { if (cadre && cadre.contentWindow.canalChangement) cadre.contentWindow.canalChangement(rev, avant); } catch (e) { } },
+    surJournal: function (e, t) { var J = window.CANAL_JOURNAL || (window.CANAL_JOURNAL = []); J.push(new Date().toISOString().slice(11, 19) + " " + e + " " + t); if (J.length > 30) J.shift(); },
     surInjoignable: function () { $("qr").innerHTML = '<p class="muted" style="color:#555;text-align:center;padding:8px">Le téléphone ne répond pas.<br>Vérifie que l\'accès est activé sur le téléphone et que les deux appareils sont sur le même Wi-Fi.</p>'; }
   });
+
+  /* ---------- Gros contenus : en morceaux chiffrés (le téléphone refuse les requêtes de plus de 256 Ko) ---------- */
+  var MORCEAU = 170000;   // une fois chiffré : environ 230 Ko, sous la limite de 256 Ko du téléphone
+  var nouvelId = function () { return Math.random().toString(36).slice(2, 12) + Date.now().toString(36).slice(-4); };
+  function envoyerMorceauxSync(args) {
+    return args.map(function (x) {
+      if (typeof x !== "string" || x.length <= MORCEAU) return x;
+      var id = nouvelId(), n = Math.ceil(x.length / MORCEAU);
+      for (var i = 0; i < n; i++) canal.appelSync("_morceau", { id: id, i: i, n: n, d: x.slice(i * MORCEAU, (i + 1) * MORCEAU) });
+      return { __morceaux: id };
+    });
+  }
+  async function envoyerMorceaux(args) {
+    var out = [];
+    for (var k = 0; k < args.length; k++) {
+      var x = args[k]; if (typeof x !== "string" || x.length <= MORCEAU) { out.push(x); continue; }
+      var id = nouvelId(), n = Math.ceil(x.length / MORCEAU);
+      for (var i = 0; i < n; i++) await canal.appel("_morceau", { id: id, i: i, n: n, d: x.slice(i * MORCEAU, (i + 1) * MORCEAU) });
+      out.push({ __morceaux: id });
+    }
+    return out;
+  }
+  function suiteSync(r) { if (!r || typeof r !== "object" || typeof r.__morceaux !== "string") return r; var p = [r.premier]; for (var i = 1; i < r.n; i++) p.push(canal.appelSync("_suite", { id: r.__morceaux, i: i })); return p.join(""); }
+  async function suite(r) { if (!r || typeof r !== "object" || typeof r.__morceaux !== "string") return r; var p = [r.premier]; for (var i = 1; i < r.n; i++) p.push(await canal.appel("_suite", { id: r.__morceaux, i: i })); return p.join(""); }
+  function appelPontSync(m, args) { return suiteSync(canal.appelSync("_pont", { m: m, args: envoyerMorceauxSync(args) })); }
+
+  /* ---------- Fichiers de l'application : reçus par le canal chiffré, jamais en clair ---------- */
+  var TYPES = { html: "text/html", js: "application/javascript", css: "text/css", png: "image/png", svg: "image/svg+xml", woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg", json: "application/json" };
+  var URLS = {};
+  function octets(b64) { var bin = atob(b64), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  function coller(parts) { var n = 0, k; for (k = 0; k < parts.length; k++) n += parts[k].length; var u = new Uint8Array(n), o = 0; for (k = 0; k < parts.length; k++) { u.set(parts[k], o); o += parts[k].length; } return u; }
+  async function lireFichier(chemin) { var parts = [], debut = 0, t = 1; while (debut < t) { var r = await canal.appel("_fichier", { chemin: chemin, debut: debut }); t = r.t; var u = octets(r.b); if (!u.length) break; parts.push(u); debut += u.length; } return coller(parts); }
+  function lireFichierSync(chemin) { var parts = [], debut = 0, t = 1; while (debut < t) { var r = canal.appelSync("_fichier", { chemin: chemin, debut: debut }); t = r.t; var u = octets(r.b); if (!u.length) break; parts.push(u); debut += u.length; } return coller(parts); }
+  function cheminDe(v) { var u; try { u = new URL(v, location.origin + HOTE.base); } catch (e) { return null; } if (u.origin !== location.origin) return null; return decodeURIComponent(u.pathname).replace(/^\/+/, ""); }
+  function versBlob(c, u) { var ext = (c.split(".").pop() || "").toLowerCase(); return URL.createObjectURL(new Blob([u], { type: TYPES[ext] || "application/octet-stream" })); }
+  /* Adresse utilisable dans l'application pour un fichier relatif (« lib/jspdf.js ») : une URL blob: */
+  window.CANAL_URL = function (v) {
+    v = String(v == null ? "" : v); if (!HOTE || !v || /^(data:|blob:|about:|#|javascript:)/i.test(v) || /^[a-z][a-z0-9+.-]*:\/\//i.test(v) && v.indexOf(location.origin) !== 0) return v;
+    var c = cheminDe(v); if (!c) return v; if (URLS[c]) return URLS[c];
+    try { return (URLS[c] = versBlob(c, lireFichierSync(c))); } catch (e) { return "about:blank#introuvable"; }
+  };
 
   /* Le pont distant : mêmes noms de méthodes que le pont natif du téléphone. */
   function pontDistant(p) {
     var o = {};
-    (p.methodes || []).forEach(function (m) { o[m] = function () { return canal.appelSync("_pont", { m: m, args: Array.prototype.slice.call(arguments) }); }; });
+    (p.methodes || []).forEach(function (m) { o[m] = function () { return appelPontSync(m, Array.prototype.slice.call(arguments)); }; });
     Object.keys(p.asynchrones || {}).forEach(function (m) {
       var a = p.asynchrones[m];
-      o[m] = function () { var args = Array.prototype.slice.call(arguments), id = args[a.id || 0]; canal.appel("_pont", { m: m, args: args }).then(function (r) { try { cadre.contentWindow[a.rappel](id, r); } catch (e) { } }, function () { try { cadre.contentWindow[a.rappel](id, null); } catch (e) { } }); };
+      o[m] = function () { var args = Array.prototype.slice.call(arguments), id = args[a.id || 0]; envoyerMorceaux(args).then(function (ar) { return canal.appel("_pont", { m: m, args: ar }); }).then(suite).then(function (r) { try { cadre.contentWindow[a.rappel](id, r); } catch (e) { } }, function () { try { cadre.contentWindow[a.rappel](id, null); } catch (e) { } }); };
     });
     // « partager un fichier » devient : le télécharger sur cet ordinateur (geste volontaire)
     Object.keys(p.telecharger || {}).forEach(function (m) {
       var t = p.telecharger[m];
-      o[m] = function () { var args = Array.prototype.slice.call(arguments), chemin = String(args[t.chemin || 0] || ""); var b = canal.appelSync("_pont", { m: t.lire, args: [chemin] }); if (!b) return false; var bin = atob(b), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); var url = URL.createObjectURL(new Blob([u])), a = document.createElement("a"); a.href = url; a.download = chemin.split("/").pop() || "fichier"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 4000); return true; };
+      o[m] = function () { var args = Array.prototype.slice.call(arguments), chemin = String(args[t.chemin || 0] || ""); var b = appelPontSync(t.lire, [chemin]); if (!b) return false; var url = URL.createObjectURL(new Blob([octets(b)])), a = document.createElement("a"); a.href = url; a.download = chemin.split("/").pop() || "fichier"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 4000); return true; };
     });
     (p.inutiles || []).forEach(function (m) { o[m] = function () { return null; }; });
     return o;
@@ -2607,14 +2657,24 @@ var qrcode = function() {
   /* Ce qui empêche l'application d'écrire quoi que ce soit sur l'ordinateur. */
   var PRELUDE = "(function(){function M(){var d={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}" +
     "try{Object.defineProperty(window,'localStorage',{value:M()});Object.defineProperty(window,'sessionStorage',{value:M()});Object.defineProperty(window,'indexedDB',{value:undefined});}catch(e){}" +
-    "try{if(navigator.serviceWorker)Object.defineProperty(navigator,'serviceWorker',{value:undefined});}catch(e){}})();";
+    "try{if(navigator.serviceWorker)Object.defineProperty(navigator,'serviceWorker',{value:undefined});}catch(e){}" +
+    // fichiers relatifs (scripts chargés à la demande, images) : reçus par le canal chiffré
+    "try{[HTMLScriptElement,HTMLImageElement].forEach(function(K){var d=Object.getOwnPropertyDescriptor(K.prototype,'src');Object.defineProperty(K.prototype,'src',{get:d.get,set:function(v){d.set.call(this,parent.CANAL_URL(v))},configurable:true});});" +
+    "var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if((this.tagName==='SCRIPT'||this.tagName==='IMG')&&String(n).toLowerCase()==='src')v=parent.CANAL_URL(v);return sa.call(this,n,v)};}catch(e){}})();";
   async function ouvrirApp() {
     try {
       HOTE = await canal.appel("_hote");
       if (!HOTE || !HOTE.page) throw new Error("rien à afficher");
-      var html = DEMO ? await canal.appel("_page") : await fetch(HOTE.page, { cache: "no-store", credentials: "omit" }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); });
+      var base = HOTE.page.replace(/[^\/]*$/, ""); HOTE.base = base;
+      var html = DEMO ? await canal.appel("_page") : new TextDecoder().decode(await lireFichier(HOTE.page.replace(/^\/+/, "")));
       window.CANAL_PONT = pontDistant(HOTE.pont || {});
-      var base = HOTE.page.replace(/[^\/]*$/, "");
+      // scripts écrits dans la page (<script src="lib/…">) : reçus par le canal, remplacés par des URL blob:
+      if (!DEMO) {
+        var srcs = [], re = /<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi, mm;
+        while ((mm = re.exec(html))) srcs.push(mm[1]);
+        for (var k = 0; k < srcs.length; k++) { var c = cheminDe(srcs[k]); if (c && !URLS[c]) URLS[c] = versBlob(c, await lireFichier(c)); }
+        html = html.replace(/(<script\b[^>]*\bsrc=["'])([^"']+)(["'])/gi, function (t, a1, v, a3) { var c = cheminDe(v); return c && URLS[c] ? a1 + URLS[c] + a3 : t; });
+      }
       var tete = '<base href="' + base + '"><style>@media print{body{display:none!important}}</style><script>' + PRELUDE + 'window.CANAL_DISTANT=true;window["' + ((HOTE.pont && HOTE.pont.nom) || "AndroidBridge") + '"]=parent.CANAL_PONT;<\/script>';
       html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, function (h) { return h + tete; }) : tete + html;
       cadre = document.createElement("iframe"); cadre.id = "app"; cadre.title = HOTE.titre || "Application du téléphone";
@@ -2623,7 +2683,7 @@ var qrcode = function() {
       $("pair").hidden = true; $("bar").hidden = false;
     } catch (e) { canal.couper("L'application n'a pas pu s'ouvrir (" + e.message + ")."); }
   }
-  function fermerApp() { if (cadre) { try { cadre.srcdoc = ""; } catch (e) { } cadre.remove(); cadre = null; } window.CANAL_PONT = null; HOTE = null; $("bar").hidden = true; document.title = "Connexion au téléphone"; }
+  function fermerApp() { Object.keys(URLS).forEach(function (k) { try { URL.revokeObjectURL(URLS[k]); } catch (e) { } }); URLS = {}; if (cadre) { try { cadre.srcdoc = ""; } catch (e) { } cadre.remove(); cadre = null; } window.CANAL_PONT = null; HOTE = null; $("bar").hidden = true; document.title = "Connexion au téléphone"; }
   ["pointerdown", "keydown", "wheel"].forEach(function (ev) { addEventListener(ev, canal.activite, { passive: true }); });
   $("bye").onclick = function () { canal.couper("Déconnecté. Scanne à nouveau le QR code pour revenir."); };
   addEventListener("pagehide", function () { canal.couper(""); });

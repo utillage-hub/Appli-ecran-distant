@@ -30,9 +30,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Canal chiffré (Appli-ecran-distant) : petit serveur HTTP sur l'adresse Wi-Fi du téléphone.
  * - n'écoute que sur l'adresse du réseau local (pas sur toutes les interfaces) ;
  * - n'accepte que des clients d'adresses privées du même réseau ;
- * - GET / : la page de l'ordinateur (assets/www/webvue.html) ;
- * - POST /api/hello|poll|rpc : transmis tel quel à window.wvHandle dans l'appli,
+ * - GET / : la page d'appairage de l'ordinateur (seule chose envoyée en clair) ;
+ * - POST /api/hello|poll|rpc : transmis tel quel à window.canalNatif dans l'appli,
  *   qui fait tout le travail de sécurité (appairage, chiffrement de bout en bout).
+ * Depuis la 0.2.0, le code de l'application passe lui aussi par le canal chiffré (opération
+ * _fichier, lue par CanalPont.lireFichier) : GET /www/… n'est plus servi, sauf servirFichiers(true).
  */
 public class CanalServeur {
     /** Ce que l'hôte fournit : l'activité, la WebView, et la page à servir à l'ordinateur. */
@@ -50,6 +52,10 @@ public class CanalServeur {
     private final Map<String, long[]> rate = new HashMap<>();
 
     public CanalServeur(Hote hote, String page) { this.hote = hote; this.page = page; }
+
+    /** GET /www/… en clair (ancien fonctionnement, 0.1.x). Désactivé par défaut depuis la 0.2.0. */
+    private volatile boolean fichiersEnClair = false;
+    public void servirFichiers(boolean oui) { fichiersEnClair = oui; }
 
     public String lastError = "";
 
@@ -210,7 +216,7 @@ public class CanalServeur {
         synchronized (rate) {
             long[] r = rate.get(ip);
             if (r == null || r[0] != now) { rate.put(ip, new long[]{now, 1}); return false; }
-            return ++r[1] > 30;
+            return ++r[1] > 80;   // les gros envois passent en plusieurs morceaux
         }
     }
 
@@ -239,7 +245,7 @@ public class CanalServeur {
                 return;
             }
             // fichiers de l'application (son code, ses bibliothèques, ses images) : jamais les données
-            if ("GET".equals(method) && path.startsWith("/www/")) {
+            if (fichiersEnClair && "GET".equals(method) && path.startsWith("/www/")) {
                 String p = path.substring(1); int q = p.indexOf('?'); if (q >= 0) p = p.substring(0, q);
                 String type = typeDe(p);
                 if (p.contains("..") || p.contains("//") || type == null) { send(out, 404, "text/plain", new byte[0]); return; }
@@ -264,7 +270,7 @@ public class CanalServeur {
         }
     }
 
-    private static String typeDe(String p) {
+    static String typeDe(String p) {
         String l = p.toLowerCase(java.util.Locale.ROOT);
         if (l.endsWith(".html")) return "text/html; charset=utf-8";
         if (l.endsWith(".js")) return "application/javascript; charset=utf-8";
@@ -294,7 +300,7 @@ public class CanalServeur {
         return r == null ? null : r[0];
     }
 
-    private byte[] asset(String name) throws Exception {
+    byte[] asset(String name) throws Exception {
         AssetManager am = hote.activite().getAssets();
         try (InputStream is = am.open(name)) {
             ByteArrayOutputStream b = new ByteArrayOutputStream();
@@ -327,7 +333,7 @@ public class CanalServeur {
                 + "Referrer-Policy: no-referrer\r\n"
                 + "X-Frame-Options: SAMEORIGIN\r\n"
                 + "Cross-Origin-Resource-Policy: same-origin\r\n"
-                + "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-src 'self' about:; worker-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors 'self'\r\n"
+                + "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-src 'self' about:; worker-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors 'self'\r\n"
                 + "Connection: close\r\n\r\n";
         out.write(head.getBytes(StandardCharsets.UTF_8));
         out.write(body);

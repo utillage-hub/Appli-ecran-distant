@@ -1,4 +1,4 @@
-# Contrat du canal chiffré (VERSION_CANAL 0.1.0)
+# Contrat du canal chiffré (VERSION_CANAL 0.2.0)
 
 Ce qui suit est la frontière avec l'application hôte. **La casser, c'est une version majeure.**
 
@@ -24,10 +24,16 @@ if (canal != null) canal.fermer();
 
 Le serveur écoute sur l'adresse Wi-Fi (ou du partage de connexion, IPv4 ou IPv6), n'accepte que
 les appareils du même réseau (/24 en IPv4, /64 en IPv6), sert :
-- `GET /` → la page de l'ordinateur ;
-- `GET /www/…` → les fichiers de l'application (html, js, css, images, polices ; **jamais les
-  données**, qui ne passent que par le canal chiffré) ;
+- `GET /` → la page d'appairage de l'ordinateur (**la seule chose envoyée en clair**) ;
 - `POST /api/hello|poll|rpc` → `window.canalNatif(id, chemin, corps)`.
+
+Depuis la 0.2.0, les fichiers de l'application (sa page, ses scripts, ses images) passent eux aussi
+par le canal chiffré : opération `_fichier`, lue par `NBCanal.lireFichier(chemin, debut, taille)`
+(seulement `www/…`, types html, js, css, images, polices, json ; jamais de `..`). `GET /www/…`
+n'est plus servi, sauf `canal.servirFichiersEnClair(true)` côté Java (ancien fonctionnement).
+
+Gros contenus : un argument de plus de 170 000 caractères part en morceaux (`_morceau`), une réponse
+de plus de 900 000 caractères revient en morceaux (`_suite`). C'est transparent pour l'application.
 
 ## Côté page du téléphone
 

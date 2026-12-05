@@ -35,7 +35,9 @@
 
   /* Une chaîne de clés à sens unique. */
   function Chaine(rac, sens, idx) { this.ck = kdf("ck" + sens, rac); this.idx = idx || 1; this.sautees = {}; this.nSaut = 0; }
-  Chaine.prototype.copie = function () { var c = Object.create(Chaine.prototype); c.ck = this.ck.slice(); c.idx = this.idx; c.sautees = {}; for (var k in this.sautees) c.sautees[k] = this.sautees[k]; c.nSaut = this.nSaut; return c; };
+  /* Copie indépendante : les clés sautées sont recopiées, pas partagées. Sinon, effacer l'ancienne chaîne
+     (ou une copie d'essai) remettait à zéro les clés des autres messages encore en route (corrigé en 0.2.0). */
+  Chaine.prototype.copie = function () { var c = Object.create(Chaine.prototype); c.ck = this.ck.slice(); c.idx = this.idx; c.sautees = {}; for (var k in this.sautees) c.sautees[k] = this.sautees[k].slice(); c.nSaut = this.nSaut; return c; };
   Chaine.prototype.effacer = function () { zero(this.ck); for (var k in this.sautees) zero(this.sautees[k]); this.sautees = {}; this.nSaut = 0; };
   /* Clé du message n (ou null). Modifie la chaîne : travailler sur une copie, puis l'adopter si le message s'ouvre. */
   Chaine.prototype.cle = function (n) {
@@ -90,5 +92,5 @@
   };
   Session.prototype.effacer = function () { zero(this.racine); this.envoi.effacer(); this.recep.effacer(); if (this.prec) this.prec.effacer(); this.prec = null; };
 
-  racine.CanalCommun = { version: "0.1.1", b64: b64, unb64: unb64, zero: zero, kdf: kdf, code6: code6, Chaine: Chaine, Session: Session, MAX_SAUT: MAX_SAUT };
+  racine.CanalCommun = { version: "0.2.0", b64: b64, unb64: unb64, zero: zero, kdf: kdf, code6: code6, Chaine: Chaine, Session: Session, MAX_SAUT: MAX_SAUT };
 })(typeof window !== "undefined" ? window : globalThis);
