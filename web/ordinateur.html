@@ -30,6 +30,9 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
 #bar>*{margin-right:8px}#bar>*:last-child{margin-right:0}
 #bar .btn{min-height:36px;padding:2px 14px;font-size:.8rem;border-radius:999px}#barTxt em{font-style:normal;font-weight:500}#barTxt{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}@media (max-width:359px){#barTxt em{display:none}}
 #bar i{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--in)}
+#barReste{flex:none;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+#bar.fin{background:var(--warn-soft)}#bar.fin #barReste{color:var(--warn);font-weight:700}#bar.fin i{background:var(--warn)}
+@media (max-width:520px){#barTxt em{display:none}}
 .load{font:600 1rem system-ui,sans-serif;color:var(--muted)}
 @media (max-width:620px){.pcard{padding:18px;justify-content:center}.qr{width:220px;height:220px}}
 @media print{body{display:none}}
@@ -54,7 +57,7 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
   </div>
   <div class="txt" id="loadTxt" hidden><p class="load">Ouverture de l'application du téléphone…</p></div>
 </div></div>
-<div id="bar" hidden><i aria-hidden="true"></i><span id="barTxt">Connecté au téléphone<em> · chiffré, rien n'est enregistré ici</em></span><button type="button" class="btn" id="bye">Déconnecter</button></div>
+<div id="bar" hidden><i aria-hidden="true"></i><span id="barTxt">Connecté au téléphone<em> · chiffré, rien n'est enregistré ici</em></span><span id="barReste" hidden></span><button type="button" class="btn" id="bye">Déconnecter</button></div>
 
 <script>/*__NACL__*/</script>
 <script>/*__QR__*/</script>
@@ -80,7 +83,13 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
     transport: transport, transportSync: transportSync,
     surQR: function (t) { window.CANAL_QR = t; var q = qrcode(0, "M"); q.addData(t); q.make(); $("qr").innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); $("qr").hidden = false; $("pairTxt").hidden = false; $("verTxt").hidden = true; $("loadTxt").hidden = true; if (DEMO) parent.postMessage({ canal: "qr", texte: t }, "*"); },
     surCode: function (c) { $("vcode").textContent = c.slice(0, 3) + " " + c.slice(3); $("qr").hidden = true; $("pairTxt").hidden = true; $("verTxt").hidden = false; },
-    surConnecte: function () { $("verTxt").hidden = true; $("loadTxt").hidden = false; ouvrirApp(); },
+    surConnecte: function () { $("verTxt").hidden = true; $("loadTxt").hidden = false; decrireAppareil(); ouvrirApp(); },
+    surInfo: function (i) {
+      var r = i && i.reste, el = $("barReste"); if (!el) return;
+      if (r == null) { el.hidden = true; $("bar").classList.remove("fin"); return; }
+      var m = Math.ceil(r / 60); el.hidden = false; el.textContent = r <= 120 ? "Fin dans " + (r < 60 ? r + " s" : m + " min") + " · prolonge depuis le téléphone" : "Reste " + (m >= 60 ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") : m + " min");
+      $("bar").classList.toggle("fin", r <= 120);
+    },
     surCoupe: function (raison) { fermerApp(); $("pair").hidden = false; if (raison) { $("off").textContent = raison; $("off").hidden = false; } },
     surRevision: function (rev, avant) { try { if (cadre && cadre.contentWindow.canalChangement) cadre.contentWindow.canalChangement(rev, avant); } catch (e) { } },
     surJournal: function (e, t) { var J = window.CANAL_JOURNAL || (window.CANAL_JOURNAL = []); J.push(new Date().toISOString().slice(11, 19) + " " + e + " " + t); if (J.length > 30) J.shift(); },
@@ -151,6 +160,13 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
     // fichiers relatifs (scripts chargés à la demande, images) : reçus par le canal chiffré
     "try{[HTMLScriptElement,HTMLImageElement].forEach(function(K){var d=Object.getOwnPropertyDescriptor(K.prototype,'src');Object.defineProperty(K.prototype,'src',{get:d.get,set:function(v){d.set.call(this,parent.CANAL_URL(v))},configurable:true});});" +
     "var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if((this.tagName==='SCRIPT'||this.tagName==='IMG')&&String(n).toLowerCase()==='src')v=parent.CANAL_URL(v);return sa.call(this,n,v)};}catch(e){}})();";
+  /* L'ordinateur se décrit au téléphone (chiffré) : pour l'historique des connexions. */
+  function decrireAppareil() {
+    var n = navigator, s = window.screen || {};
+    var a = { ua: n.userAgent, plateforme: n.platform, langue: n.language, fuseau: (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ""; } })(),
+      ecran: (s.width || 0) + "×" + (s.height || 0), fenetre: innerWidth + "×" + innerHeight, dpr: window.devicePixelRatio || 1, coeurs: n.hardwareConcurrency || "", memoire: n.deviceMemory ? n.deviceMemory + " Go" : "", tactile: (n.maxTouchPoints || 0) > 0 ? "oui" : "non" };
+    canal.appel("_appareil", a).catch(function () { });
+  }
   async function ouvrirApp() {
     try {
       HOTE = await canal.appel("_hote");

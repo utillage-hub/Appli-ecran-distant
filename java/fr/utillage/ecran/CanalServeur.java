@@ -117,6 +117,42 @@ public class CanalServeur {
         return v4other;
     }
 
+    /** Toutes les adresses utilisables, pour laisser choisir : [{ip, nom}] en JSON. */
+    public static String adresses() {
+        org.json.JSONArray out = new org.json.JSONArray();
+        try {
+            java.util.Enumeration<NetworkInterface> all = NetworkInterface.getNetworkInterfaces();
+            if (all != null) for (NetworkInterface ni : Collections.list(all)) {
+                String n = ""; try { n = ni.getName() == null ? "" : ni.getName(); } catch (Exception ignored) { }
+                if (n.startsWith("lo") || n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("dummy") || n.startsWith("tun") || n.startsWith("ipsec") || n.startsWith("v4-") || n.startsWith("clat")) continue;
+                boolean ap = n.startsWith("ap") || n.startsWith("softap") || n.startsWith("swlan"), eth = n.startsWith("eth"), wifi = n.startsWith("wlan") || ap || eth;
+                java.util.Enumeration<InetAddress> as; try { as = ni.getInetAddresses(); } catch (Exception e) { continue; }
+                if (as == null) continue;
+                for (InetAddress a : Collections.list(as)) {
+                    if (a.isLoopbackAddress() || a.isLinkLocalAddress() || a.isMulticastAddress() || a.isAnyLocalAddress()) continue;
+                    boolean v4 = a instanceof Inet4Address;
+                    if (v4 && !a.isSiteLocalAddress()) continue;
+                    if (!v4 && !wifi) continue;
+                    String nom = (ap || (v4 && host(a).startsWith("192.168.43.")) ? "Partage de connexion" : eth ? "Câble réseau" : wifi ? "Wi-Fi" : "Autre réseau") + (v4 ? "" : " (IPv6)");
+                    JSONObject o = new JSONObject(); o.put("ip", host(a)); o.put("nom", nom); o.put("interface", n); out.put(o);
+                }
+            }
+        } catch (Exception ignored) { }
+        return out.toString();
+    }
+
+    /** Nom du Wi-Fi (SSID). Android le cache sans la permission de localisation : renvoie alors "". */
+    public static String reseauNom(android.content.Context ctx) {
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) ctx.getApplicationContext().getSystemService(android.content.Context.WIFI_SERVICE);
+            @SuppressWarnings("deprecation") android.net.wifi.WifiInfo wi = wm.getConnectionInfo();
+            String ssid = wi == null ? "" : wi.getSSID();
+            if (ssid == null || ssid.contains("unknown ssid") || ssid.equals("0x")) return "";
+            if (ssid.startsWith("\"") && ssid.endsWith("\"")) ssid = ssid.substring(1, ssid.length() - 1);
+            return ssid;
+        } catch (Exception e) { return ""; }
+    }
+
     public static String host(InetAddress a) {
         if (a == null) return "";
         String h = a.getHostAddress();
@@ -142,9 +178,15 @@ public class CanalServeur {
         return sb.length() > 0 ? sb.toString() : "aucune interface";
     }
 
-    public synchronized String start(int port) {
+    /** Chemin secret : l'adresse devient http://ip:port/<secret>/ ; sans lui, tout répond 404. */
+    private volatile String secret = "";
+    public synchronized String start(int port) { return start(port, "", ""); }
+    public synchronized String start(int port, String chemin, String ipVoulue) {
         stop();
-        addr = wifiAddress(hote.activite());
+        secret = chemin == null ? "" : chemin.replaceAll("[^A-Za-z0-9_-]", "");
+        addr = null;
+        if (ipVoulue != null && ipVoulue.length() > 0) { try { InetAddress v = InetAddress.getByName(ipVoulue.replace("[", "").replace("]", "")); if (adresses().contains("\"" + host(v) + "\"")) addr = v; } catch (Exception ignored) { } }
+        if (addr == null) addr = wifiAddress(hote.activite());
         lastError = "";
         if (addr == null) { lastError = "aucune adresse Wi-Fi trouvée — " + describe(); return ""; }
         try {
@@ -240,6 +282,12 @@ public class CanalServeur {
                     try { len = Integer.parseInt(h.substring(c + 1).trim()); } catch (Exception ignored) { }
                 }
             }
+            if (secret.length() > 0) {
+                String pre = "/" + secret;
+                if ("GET".equals(method) && (path.equals(pre))) { redirect(out, pre + "/"); return; }
+                if (!path.startsWith(pre + "/")) { send(out, 404, "text/plain", new byte[0]); return; }
+                path = path.substring(pre.length());
+            }
             if ("GET".equals(method) && ("/".equals(path) || path.startsWith("/?"))) {
                 send(out, 200, "text/html; charset=utf-8", asset(page));
                 return;
@@ -260,7 +308,7 @@ public class CanalServeur {
                 byte[] body = new byte[len];
                 int off = 0;
                 while (off < len) { int r = in.read(body, off, len - off); if (r < 0) break; off += r; }
-                String res = callJs(what, new String(body, 0, off, StandardCharsets.UTF_8));
+                String res = callJs(what, new String(body, 0, off, StandardCharsets.UTF_8), host(client));
                 if (res == null) { send(out, 503, "application/json", "{\"err\":\"hors ligne\"}".getBytes(StandardCharsets.UTF_8)); return; }
                 send(out, 200, "application/json; charset=utf-8", res.getBytes(StandardCharsets.UTF_8));
                 return;
@@ -285,11 +333,11 @@ public class CanalServeur {
         return null;
     }
 
-    private String callJs(String what, String body) {
+    private String callJs(String what, String body, String ip) {
         final int id = ids.getAndIncrement();
         CountDownLatch l = new CountDownLatch(1);
         latches.put(id, l);
-        final String js = "window.canalNatif&&window.canalNatif(" + id + "," + JSONObject.quote(what) + "," + JSONObject.quote(body) + ")";
+        final String js = "window.canalNatif&&window.canalNatif(" + id + "," + JSONObject.quote(what) + "," + JSONObject.quote(body) + "," + JSONObject.quote(ip) + ")";
         hote.activite().runOnUiThread(() -> {
             WebView w = hote.vue();
             if (w != null) w.evaluateJavascript(js, null);
@@ -320,6 +368,11 @@ public class CanalServeur {
             if (sb.length() > 8192) return null;
         }
         return c < 0 && sb.length() == 0 ? null : sb.toString();
+    }
+
+    private static void redirect(OutputStream out, String to) throws Exception {
+        out.write(("HTTP/1.1 301 Moved Permanently\r\nLocation: " + to + "\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.flush();
     }
 
     private static void send(OutputStream out, int code, String type, byte[] body) throws Exception {

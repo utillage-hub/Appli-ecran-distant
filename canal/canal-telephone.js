@@ -2,10 +2,11 @@
    Canal chiffré — côté téléphone
    CanalTelephone.creer(options) → canal
      options.appel(op, args, session)   async : opérations de l'application hôte (obligatoire)
-     options.confirmer(code, session)   async → true/false : demander à l'utilisateur de comparer
-                                        le code à 6 chiffres (obligatoire)
-     options.etat(evt, info)            "session" (nouvelle, non confirmée), "connecte",
-                                        "fin" (info.raison), "renouvellement"
+     options.confirmer(code, session)   async → true/false, ou {ok, duree} (minutes, 0 = sans limite) :
+                                        demander à l'utilisateur de comparer le code à 6 chiffres
+     options.etat(evt, info)            "session" (nouvelle, non confirmée), "connecte", "appareil"
+                                        (l'ordinateur s'est décrit), "bientot" (info.reste en s),
+                                        "fin" (info.raison), "renouvellement", "refus" (info.raison, info.ip)
      options.inactif()                  minutes d'inactivité tolérées côté ordinateur (défaut 5)
      options.revisions()                objet {nom: numéro} renvoyé à chaque ping (synchronisation)
      options.pont                       { objet: () => pont natif, methodes: [...noms synchrones],
@@ -19,7 +20,7 @@
      options.silence (10 s), options.dureeQR (2 min), options.max (1 session)
    Requêtes de l'ordinateur : canal.traiter(chemin, corps) → réponse JSON
      hello {sid, ua} · poll {sid} · rpc {sid, n, nonce, box}
-   Opérations réservées : _ping, _cle (renouvellement), _fin, _pont, _hote
+   Opérations réservées : _ping, _cle, _fin, _pont, _hote, _fichier, _morceau, _suite, _appareil
    ===================================================================== */
 (function (racine) {
   "use strict";
@@ -44,7 +45,14 @@
     function tic() {
       var t = Date.now();
       Object.keys(enAttente).forEach(function (k) { if (t - enAttente[k].t > DQR) delete enAttente[k]; });
-      Object.keys(sessions).forEach(function (k) { if (t - sessions[k].dernier > SILENCE) fin(k, "L'ordinateur ne répond plus (veille, page fermée ou Wi-Fi)."); });
+      Object.keys(sessions).forEach(function (k) {
+        var x = sessions[k]; if (!x) return;
+        if (t - x.dernier > SILENCE) return fin(k, "L'ordinateur ne répond plus (veille, page fermée ou Wi-Fi).");
+        if (x.ok && x.finA) {
+          if (t >= x.finA) return fin(k, "Durée de connexion écoulée.");
+          if (x.finA - t <= 120000 && !x.prevenu) { x.prevenu = true; etat("bientot", { session: x, reste: Math.round((x.finA - t) / 1000) }); }
+        }
+      });
     }
 
     /* Remplace les arguments {__morceaux: id} par le texte reçu en morceaux, et découpe une grosse réponse. */
@@ -86,6 +94,13 @@
       var r = f(c, debut, FICHIER); if (!r || typeof r.b !== "string") throw new Error("fichier introuvable"); return { t: +r.t || 0, b: r.b };
     }
 
+    /* Ce que l'ordinateur dit de lui-même (chiffré) : seulement des champs connus, texte court. */
+    function appareil(a) {
+      a = a && typeof a === "object" ? a : {}; var o = {}, txt = function (v, n) { return String(v == null ? "" : v).replace(/[\u0000-\u001f<>]/g, "").slice(0, n || 80); };
+      ["ua", "plateforme", "langue", "fuseau", "ecran", "fenetre", "dpr", "coeurs", "memoire", "tactile"].forEach(function (k) { if (a[k] != null && a[k] !== "") o[k] = txt(a[k], k === "ua" ? 240 : 80); });
+      return o;
+    }
+
     async function pont(a, s) {
       var p = opt.pont, nom = a && a.m, args = assembler(s, (a && a.args) || []);
       if (!p || typeof nom !== "string") throw new Error("pont indisponible");
@@ -109,13 +124,13 @@
       return r === undefined ? null : r;
     }
 
-    async function traiter(chemin, b) {
+    async function traiter(chemin, b, ip) {
       if (!actif || !reseau) return { err: "hors ligne" };
       b = b && typeof b === "object" ? b : {}; var t = Date.now(), sidOk = typeof b.sid === "string" && SID.test(b.sid);
       if (chemin === "hello") {
         if (!sidOk) return { err: "requête" };
         var L = Object.keys(enAttente); if (L.length >= 5) { L.sort(function (x, y) { return enAttente[x].t - enAttente[y].t; }); delete enAttente[L[0]]; }
-        enAttente[b.sid] = { t: t, ua: String(b.ua || "").slice(0, 40) }; return { ok: 1 };
+        enAttente[b.sid] = { t: t, ua: String(b.ua || "").slice(0, 40), ip: String(ip || "").slice(0, 60) }; return { ok: 1 };
       }
       if (chemin === "poll") {
         if (!sidOk) return { err: "requête" };
@@ -129,7 +144,7 @@
       s.dernier = t;
       var d = null, err = "", bascule = null;
       try {
-        if (m.op === "_ping") d = { state: s.ok ? "ok" : "confirm", inactif: opt.inactif ? opt.inactif() : 5, rev: s.ok && opt.revisions ? opt.revisions() : null, renouv: s.crypto.renouv };
+        if (m.op === "_ping") d = { state: s.ok ? "ok" : "confirm", inactif: opt.inactif ? opt.inactif() : 5, rev: s.ok && opt.revisions ? opt.revisions() : null, renouv: s.crypto.renouv, reste: s.ok && s.finA ? Math.max(0, Math.round((s.finA - Date.now()) / 1000)) : null };
         else if (m.op === "_cle") {
           var pc = C.unb64(m.a && m.a.pub); if (pc.length !== 32) throw new Error("clé invalide");
           var kp = nacl.box.keyPair(); bascule = { dh: nacl.box.before(pc, kp.secretKey), n: m.n }; C.zero(kp.secretKey);
@@ -140,6 +155,7 @@
         else if (m.op === "_morceau") d = morceauRecu(s, m.a);
         else if (m.op === "_suite") d = suite(s, m.a);
         else if (m.op === "_fichier") d = fichier(m.a);
+        else if (m.op === "_appareil") { s.appareil = appareil(m.a); etat("appareil", { session: s }); d = { ok: 1 }; }
         else if (m.op === "_hote") d = opt.hote ? opt.hote(s) : null;
         else { s.nOps++; d = await opt.appel(m.op, m.a, s); }
       } catch (e) { err = (e && e.message) || "erreur"; }
@@ -159,7 +175,7 @@
       if (!m) { if (++s.mauvais >= 3) fin(s.sid, "Connexion coupée : messages invalides reçus."); return { err: "session" }; }
       s.dernier = Date.now(); var d = null, err = "", bascule = null;
       try {
-        if (m.op === "_ping") d = { state: s.ok ? "ok" : "confirm", inactif: opt.inactif ? opt.inactif() : 5, rev: s.ok && opt.revisions ? opt.revisions() : null, renouv: s.crypto.renouv };
+        if (m.op === "_ping") d = { state: s.ok ? "ok" : "confirm", inactif: opt.inactif ? opt.inactif() : 5, rev: s.ok && opt.revisions ? opt.revisions() : null, renouv: s.crypto.renouv, reste: s.ok && s.finA ? Math.max(0, Math.round((s.finA - Date.now()) / 1000)) : null };
         else if (m.op === "_cle") { var pc = C.unb64(m.a && m.a.pub); if (pc.length !== 32) throw new Error("clé invalide"); var kp = nacl.box.keyPair(); bascule = { dh: nacl.box.before(pc, kp.secretKey), n: m.n }; C.zero(kp.secretKey); d = { pub: C.b64(kp.publicKey) }; }
         else if (!s.ok) err = "attente";
         else if (m.op === "_pont") { var p = opt.pont, nom = m.a && m.a.m, obj = p && p.objet(), ar = assembler(s, m.a.args || []); if (!obj || (p.methodes || []).indexOf(nom) < 0) throw new Error("méthode refusée"); d = obj[nom].apply(obj, ar); if (d === undefined) d = null; if (p.apres) try { p.apres(nom, ar); } catch (e) { } d = decouper(s, d); }
@@ -178,16 +194,18 @@
     async function appairer(texte) {
       var r = QR.exec(String(texte || "").trim());
       if (!r) return { ok: false, raison: "Ce n'est pas un QR code de connexion." };
-      if (!enAttente[r[1]]) return { ok: false, raison: "Ce QR code ne vient pas de ce téléphone ou a expiré : recharge la page sur l'ordinateur." };
-      var ua = enAttente[r[1]].ua; delete enAttente[r[1]];
+      if (!enAttente[r[1]]) { etat("refus", { raison: "QR code étranger ou expiré" }); return { ok: false, raison: "Ce QR code ne vient pas de ce téléphone ou a expiré : recharge la page sur l'ordinateur." }; }
+      var ua = enAttente[r[1]].ua, ipc = enAttente[r[1]].ip; delete enAttente[r[1]];
       var ks = Object.keys(sessions); if (ks.length >= MAX) fin(ks[0], "Ancienne connexion remplacée.");
       var pc = C.unb64(r[2]), kp = nacl.box.keyPair(), cle = nacl.box.before(pc, kp.secretKey); C.zero(kp.secretKey);
-      var s = { sid: r[1], pub: kp.publicKey, ua: ua, entree: {}, entreeTaille: 0, sortie: {}, ok: false, mauvais: 0, nOps: 0, dernier: Date.now(), debut: Date.now(), code: C.code6(cle, pc, kp.publicKey), crypto: new C.Session(cle, "tel") };
+      var s = { sid: r[1], pub: kp.publicKey, ua: ua, ip: ipc, appareil: null, finA: 0, duree: 0, entree: {}, entreeTaille: 0, sortie: {}, ok: false, mauvais: 0, nOps: 0, dernier: Date.now(), debut: Date.now(), code: C.code6(cle, pc, kp.publicKey), crypto: new C.Session(cle, "tel") };
       sessions[s.sid] = s; etat("session", { session: s });
       var oui = false; try { oui = await opt.confirmer(s.code, s); } catch (e) { oui = false; }
       if (!sessions[s.sid]) return { ok: false, raison: "Connexion interrompue." };
-      if (!oui) { fin(s.sid, "Connexion refusée."); return { ok: false, raison: "Connexion refusée." }; }
-      s.ok = true; s.dernier = Date.now(); etat("connecte", { session: s }); return { ok: true, session: s };
+      var rep = oui && typeof oui === "object" ? oui : { ok: !!oui, duree: 0 };
+      if (!rep.ok) { etat("refus", { raison: "Code refusé sur le téléphone", ip: s.ip, ua: s.ua }); fin(s.sid, "Connexion refusée."); return { ok: false, raison: "Connexion refusée." }; }
+      s.ok = true; s.dernier = Date.now(); s.duree = +rep.duree || 0; s.finA = s.duree > 0 ? Date.now() + s.duree * 60000 : 0;
+      etat("connecte", { session: s }); return { ok: true, session: s };
     }
 
     return {
@@ -196,6 +214,7 @@
       arreter: function (raison) { finTout(raison || "Accès depuis l'ordinateur arrêté."); actif = false; enAttente = {}; if (minuteur) { clearInterval(minuteur); minuteur = null; } },
       reseau: function (up) { reseau = !!up; if (!up) finTout("Le téléphone a quitté le Wi-Fi : ordinateur déconnecté."); },
       couper: function (raison) { finTout(raison || "Ordinateur déconnecté."); },
+      prolonger: function (minutes) { var n = 0; Object.keys(sessions).forEach(function (k) { var x = sessions[k]; if (x.ok) { x.finA = minutes > 0 ? Math.max(x.finA || Date.now(), Date.now()) + minutes * 60000 : 0; x.duree = minutes > 0 ? (x.duree || 0) + minutes : 0; x.prevenu = false; n++; } }); return n; },
       sessions: function () { return Object.keys(sessions).map(function (k) { return sessions[k]; }); },
       actif: function () { return actif; }, enLigne: function () { return actif && reseau; }
     };
@@ -204,19 +223,42 @@
      l'ordinateur à window.canalNatif ; les changements de réseau arrivent par window.canalReseau. */
   function android(canal, surReseau) {
     var NBC = racine.NBCanal || null;
-    racine.canalNatif = function (id, chemin, corps) {
+    racine.canalNatif = function (id, chemin, corps, ip) {
       var b = null; try { b = JSON.parse(corps); } catch (e) { }
-      Promise.resolve().then(function () { return canal.traiter(chemin, b); }).then(function (r) { return r; }, function () { return { err: "hors ligne" }; })
+      Promise.resolve().then(function () { return canal.traiter(chemin, b, ip); }).then(function (r) { return r; }, function () { return { err: "hors ligne" }; })
         .then(function (r) { try { NBC.repondre(id, JSON.stringify(r == null ? { err: "vide" } : r)); } catch (e) { } });
     };
     racine.canalReseau = function (up) { if (surReseau) surReseau(!!up); };
-    var crochets = function (ip) { return ip && ip.indexOf(":") >= 0 ? "[" + ip + "]" : (ip || ""); };
+    var crochets = function (ip) { return ip && ip.indexOf(":") >= 0 && ip.charAt(0) !== "[" ? "[" + ip + "]" : (ip || ""); };
     return {
       disponible: !!(NBC && NBC.demarrer),
       demarrer: function (port) { if (!NBC) throw new Error("Accès depuis l'ordinateur indisponible dans cette version."); var ip = NBC.demarrer(port || 8790); if (!ip) { var why = ""; try { why = NBC.erreur(); } catch (e) { } throw new Error("Le serveur n'a pas pu démarrer" + (why ? " (" + why + ")" : "") + ". Vérifie que le téléphone est sur le Wi-Fi ou partage sa connexion."); } return crochets(ip); },
-      arreter: function () { try { if (NBC) NBC.arreter(); } catch (e) { } },
+      demarrerSur: function (port, secret, ip) { if (!NBC || !NBC.demarrerSur) return this.demarrer(port); var r = NBC.demarrerSur(port || 8790, secret || "", ip || ""); if (!r) { var why = ""; try { why = NBC.erreur(); } catch (e) { } throw new Error("Le serveur n'a pas pu démarrer" + (why ? " (" + why + ")" : "") + ". Vérifie que le téléphone est sur le Wi-Fi ou partage sa connexion."); } return crochets(r); },
+      adresses: function () { try { return NBC && NBC.adresses ? JSON.parse(NBC.adresses()).map(function (a) { a.ip = crochets(a.ip); return a; }) : []; } catch (e) { return []; } },
+      reseauNom: function () { try { return NBC && NBC.reseauNom ? NBC.reseauNom() : ""; } catch (e) { return ""; } },
+      notifier: function (titre, texte) { try { if (NBC && NBC.notifier) NBC.notifier(titre, texte); } catch (e) { } },
+      retirerNotification: function () { try { if (NBC && NBC.retirerNotification) NBC.retirerNotification(); } catch (e) { } },
+      arreter: function () { try { if (NBC) NBC.arreter(); if (NBC && NBC.retirerNotification) NBC.retirerNotification(); } catch (e) { } },
       adresse: function () { try { return NBC ? crochets(NBC.adresse()) : ""; } catch (e) { return ""; } }
     };
   }
-  racine.CanalTelephone = { version: "0.2.0", creer: creer, android: android };
+  /* ---------- Historique des connexions : format commun, l'application le range où elle veut ---------- */
+  var historique = {
+    /* Une ligne d'historique à partir d'une session terminée (ou d'un refus). */
+    entree: function (s, raison, extra) {
+      s = s || {}; var o = { debut: s.debut || Date.now(), fin: Date.now(), raison: raison || "", accepte: !!s.ok, ip: s.ip || "", ua: s.ua || "", appareil: s.appareil || null, duree: s.duree || 0, nOps: s.nOps || 0 };
+      for (var k in (extra || {})) o[k] = extra[k];
+      return o;
+    },
+    /* Ne garde que les lignes plus récentes que « mois » (6 par défaut), les plus récentes d'abord. */
+    purger: function (liste, mois) { var lim = Date.now() - (mois || 6) * 30.44 * 86400000; return (liste || []).filter(function (e) { return e && (e.fin || e.debut) >= lim; }).sort(function (a, b) { return (b.debut || 0) - (a.debut || 0); }); },
+    /* « Chrome 131 · Windows 10/11 » à partir de ce que l'ordinateur a envoyé. */
+    decrire: function (a, ua) {
+      a = a || {}; ua = String(a.ua || ua || ""); var m;
+      var nav = (m = /Edg\/(\d+)/.exec(ua)) ? "Edge " + m[1] : (m = /OPR\/(\d+)/.exec(ua)) ? "Opera " + m[1] : (m = /Firefox\/(\d+)/.exec(ua)) ? "Firefox " + m[1] : (m = /Chrome\/(\d+)/.exec(ua)) ? "Chrome " + m[1] : (m = /Version\/(\d+).*Safari/.exec(ua)) ? "Safari " + m[1] : "";
+      var sys = /Windows NT 10/.test(ua) ? "Windows 10/11" : /Windows NT 6\.3/.test(ua) ? "Windows 8.1" : /Windows NT 6\.1/.test(ua) ? "Windows 7" : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : (m = /Android ([\d.]+)/.exec(ua)) ? "Android " + m[1] : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : (a.plateforme || "");
+      return [nav, sys].filter(Boolean).join(" · ") || "Appareil inconnu";
+    }
+  };
+  racine.CanalTelephone = { version: "0.3.0", creer: creer, android: android, historique: historique };
 })(typeof window !== "undefined" ? window : globalThis);

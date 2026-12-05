@@ -1,5 +1,21 @@
 # Journal des versions
 
+## 0.3.0 — 05/12/2026
+- **Adresse secrète** : `NBCanal.demarrerSur(port, secret, ip)` ; l'ordinateur ouvre
+  `http://ip:port/<secret>/`, tout le reste répond 404. La page de l'ordinateur appelle `api/…` en
+  relatif. Un nouveau port et un nouveau chemin rendent l'ancienne adresse inutilisable.
+- **Choix du réseau** : `NBCanal.adresses()` liste Wi-Fi, partage de connexion, câble, IPv6.
+- **Durée de connexion** : `confirmer` peut répondre `{ok, duree}` (minutes, 0 = sans limite) ;
+  le ping donne le temps restant (`reste`), l'ordinateur l'affiche dans sa barre ; événement
+  `bientot` deux minutes avant la fin ; `canal.prolonger(minutes)`.
+- **L'ordinateur se décrit** (opération chiffrée `_appareil`) : navigateur, système, écran, langue,
+  fuseau, cœurs, mémoire, tactile. Le téléphone note aussi l'IP vue par le serveur
+  (`canalNatif(id, chemin, corps, ip)`) et le nom du Wi-Fi (`NBCanal.reseauNom()`).
+- **Refus signalés** (événement `refus`) : QR étranger ou expiré, code refusé.
+- **Historique commun** : `CanalTelephone.historique.entree / purger (6 mois) / decrire`.
+- **Notification « Ordinateur connecté »** avec un bouton Déconnecter (`NBCanal.notifier`,
+  `retirerNotification`) ; le bouton appelle `window.canalNotification("couper")`.
+
 ## 0.2.0 — 05/12/2026
 - **Correctif de sécurité du cœur** : les clés des messages arrivés en retard étaient partagées entre
   une chaîne et sa copie de travail ; ouvrir un message (ou un essai raté) remettait à zéro les clés

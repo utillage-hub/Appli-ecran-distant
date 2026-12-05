@@ -8,6 +8,7 @@
      options.surRevision(rev)      le téléphone signale des changements (objet de numéros)
      options.surInjoignable()      le téléphone ne répond pas au démarrage
      options.surJournal(evt, texte) ce qui se passe (erreurs comprises), pour comprendre une coupure
+     options.surInfo(ping)          à chaque ping connecté : { reste (s, ou null), inactif (min) }
      options.transport(chemin, corps) → Promise(JSON)   (défaut : fetch /api/<chemin>)
      options.transportSync(chemin, corps) → JSON          (défaut : XHR synchrone /api/<chemin>)
      options.renouvellement (5 min)
@@ -21,11 +22,11 @@
 
   function fetchJSON(chemin, corps) {
     var ctl = typeof AbortController !== "undefined" ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
-    return fetch("/api/" + chemin, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), cache: "no-store", credentials: "omit", signal: ctl ? ctl.signal : undefined })
+    return fetch("api/" + chemin, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), cache: "no-store", credentials: "omit", signal: ctl ? ctl.signal : undefined })
       .then(function (r) { clearTimeout(t); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
   }
   function xhrSync(chemin, corps) {
-    var x = new XMLHttpRequest(); x.open("POST", "/api/" + chemin, false); x.setRequestHeader("Content-Type", "application/json");
+    var x = new XMLHttpRequest(); x.open("POST", "api/" + chemin, false); x.setRequestHeader("Content-Type", "application/json");
     x.send(JSON.stringify(corps)); if (x.status !== 200) throw new Error("HTTP " + x.status); return JSON.parse(x.responseText);
   }
 
@@ -91,6 +92,7 @@
           if (ETAT === "verif" && p.state === "ok") { ETAT = "app"; ACT = Date.now(); cb("surConnecte"); }
           if (ETAT === "app") {
             if (p.inactif && t - ACT > p.inactif * 60000) return couper("Session fermée après " + p.inactif + " min sans activité.");
+            cb("surInfo", { reste: p.reste == null ? null : p.reste, inactif: p.inactif });
             if (p.rev && JSON.stringify(p.rev) !== JSON.stringify(REV)) { var avant = REV; REV = p.rev; if (avant) cb("surRevision", p.rev, avant); }
             if (t - K.crypto.renouvAt > RENOUV) renouveler();
           }
@@ -112,5 +114,5 @@
       infos: function () { return K && K.crypto ? { renouv: K.crypto.renouv, n: K.crypto.nEnvoi } : null; }
     };
   }
-  racine.CanalOrdinateur = { version: "0.2.0", creer: creer };
+  racine.CanalOrdinateur = { version: "0.3.0", creer: creer };
 })(typeof window !== "undefined" ? window : globalThis);

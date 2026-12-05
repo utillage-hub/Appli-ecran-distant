@@ -82,6 +82,18 @@ const dort = ms => new Promise(r => setTimeout(r, ms));
   t("page de l'appli reçue par le canal, en morceaux", Buffer.concat(parts).toString() === "<html>" + "é".repeat(300000) + "</html>" && parts.length > 2);
   let interdit = 0; for (const c of ["../secret.json", "www/../donnees/operations.json", "donnees/operations.json", "www/x.exe"]) { try { await pc.appel("_fichier", { chemin: c }); } catch (e) { if (/refusé/.test(e.message)) interdit++; } }
   t("fichiers hors de l'appli refusés", interdit === 4);
+
+  console.log("Appareil, durée, historique");
+  await pc.appel("_appareil", { ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36", ecran: "1920×1080", langue: "fr-FR", pirate: "<script>" });
+  const ap = tel.sessions()[0].appareil || {};
+  t("l'ordinateur s'est décrit (champs connus seulement)", ap.ecran === "1920×1080" && !("pirate" in ap) && CanalTelephone.historique.decrire(ap) === "Chrome 131 · Windows 10/11");
+  t("sans limite : pas de temps restant", (await pc.appel("_ping")).reste === null);
+  tel.prolonger(1); const p1 = await pc.appel("_ping");
+  t("durée : temps restant donné au ping", p1.reste > 50 && p1.reste <= 60, p1.reste);
+  await dort(2300); t("prévenu deux minutes avant la fin", evts.some(e => e === "bientot"), evts.join(","));
+  tel.prolonger(0); t("prolonger sans limite", (await pc.appel("_ping")).reste === null);
+  const h = CanalTelephone.historique, vieux = { debut: Date.now() - 200 * 86400000, fin: Date.now() - 200 * 86400000 }, recent = h.entree(tel.sessions()[0], "essai");
+  t("historique : six mois gardés, le reste purgé", h.purger([vieux, recent]).length === 1 && recent.accepte && recent.appareil.ecran === "1920×1080");
   await dort(2200); await dort(2200);
   t("révision signalée à l'ordinateur", revs.length >= 1, JSON.stringify(revs));
   // appels en parallèle : asynchrone en route + synchrone

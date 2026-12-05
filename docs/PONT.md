@@ -1,4 +1,4 @@
-# Contrat du canal chiffré (VERSION_CANAL 0.2.0)
+# Contrat du canal chiffré (VERSION_CANAL 0.3.0)
 
 Ce qui suit est la frontière avec l'application hôte. **La casser, c'est une version majeure.**
 
@@ -12,7 +12,8 @@ Ce qui suit est la frontière avec l'application hôte. **La casser, c'est une v
 
 ## Côté Android : lignes « HÔTE »
 
-Manifeste : `INTERNET` et `ACCESS_NETWORK_STATE`.
+Manifeste : `INTERNET` et `ACCESS_NETWORK_STATE` ; pour la notification `POST_NOTIFICATIONS`
+(Android 13+, à demander) ; pour le nom du Wi-Fi `ACCESS_WIFI_STATE` et une permission de localisation.
 
 ```java
 // dans l'activité, après la création de la WebView
@@ -74,3 +75,11 @@ mémoire vive, `indexedDB` et les service workers sont désactivés, l'impressio
 
 ## Opérations réservées du canal
 `_ping`, `_cle` (renouvellement), `_fin`, `_pont`, `_hote`. Les autres noms sont à l'application.
+
+## Ajouts de la 0.3.0 (rétrocompatibles)
+
+| Côté | Nouveau |
+|---|---|
+| Java `NBCanal` | `demarrerSur(port, secret, ip)`, `adresses()`, `reseauNom()`, `notifier(titre, texte)`, `retirerNotification()` |
+| Téléphone | `confirmer` → `{ok, duree}` · événements `appareil`, `bientot`, `refus` · `canal.prolonger(min)` · `CanalTelephone.historique` · `android.demarrerSur/adresses/reseauNom/notifier/retirerNotification` · `window.canalNotification(action)` |
+| Ordinateur | barre « Reste … », se décrit au téléphone, `surInfo`, `surJournal` |
