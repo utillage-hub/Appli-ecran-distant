@@ -21,7 +21,7 @@
   var C = racine.CanalCommun;
 
   function fetchJSON(chemin, corps) {
-    var ctl = typeof AbortController !== "undefined" ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
+    var ctl = typeof AbortController !== "undefined" ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 13000);   // 0.4.0 : le serveur attend le téléphone jusqu'à 12 s
     return fetch("api/" + chemin, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), cache: "no-store", credentials: "omit", signal: ctl ? ctl.signal : undefined })
       .then(function (r) { clearTimeout(t); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
   }
@@ -30,11 +30,14 @@
     x.send(JSON.stringify(corps)); if (x.status !== 200) throw new Error("HTTP " + x.status); return JSON.parse(x.responseText);
   }
 
+  // « session close : <raison donnée par le téléphone> » → message affiché sur l'ordinateur
+  function raisonClose(m) { var r = String(m || "").split("session close : ")[1] || "Connexion fermée depuis le téléphone."; r = r.replace(/[<>]/g, ""); return (/[.!?]$/.test(r) ? r : r + ".") + " Scanne à nouveau le QR code pour revenir."; }
   function creer(opt) {
     opt = opt || {};
     var transport = opt.transport || fetchJSON, transportSync = opt.transportSync || xhrSync, RENOUV = opt.renouvellement || 5 * 60000;
     var cb = function (nom) { var a = Array.prototype.slice.call(arguments, 1); try { if (opt[nom]) return opt[nom].apply(null, a); } catch (e) { if (racine.console) console.warn("[canal]", nom, e); } };
-    var K = null, ETAT = "arret", ECHECS = 0, SYNC = 0, DERNIER = Date.now(), ACT = Date.now(), GELE = 0, OCCUPE = false, minuteur = null, REV = null;
+    var K = null, ETAT = "arret", ECHECS = 0, SYNC = 0, DERNIER = Date.now(), ACT = Date.now(), GELE = 0, OCCUPE = false, minuteur = null, REV = null, RESYNC = false;
+    var TIC = 1500;   // 0.4.0 : une coupure côté téléphone se voit en moins de 2 s
 
     function nettoyer() { if (K) { C.zero(K.kp.secretKey); if (K.crypto) K.crypto.effacer(); } K = null; }
     function couper(raison) {
@@ -50,7 +53,7 @@
       try { await transport("hello", { sid: sid, ua: String((typeof navigator !== "undefined" && navigator.platform) || "").slice(0, 40) }); }
       catch (e) { ETAT = "injoignable"; cb("surInjoignable"); return; }
       ETAT = "qr"; cb("surQR", "MCW1." + sid + "." + C.b64(kp.publicKey));
-      if (!minuteur) minuteur = setInterval(tic, 2000);
+      if (!minuteur) minuteur = setInterval(tic, TIC);
     }
     function ouvrir(r) {
       if (!r || r.err) throw new Error((r && r.err) || "session");
@@ -62,9 +65,13 @@
     async function appel(op, a) { var k0 = K, m = paquet(op, a), r = await transport("rpc", m); if (K !== k0) throw new Error("session"); return ouvrir(r); }
     function appelSync(op, a) {
       var m = paquet(op, a), r; SYNC = Date.now();
-      try { r = transportSync("rpc", m); DERNIER = SYNC = Date.now(); } catch (e) { setTimeout(function () { if (ETAT === "app") couper("Le téléphone ne répond plus. Scanne à nouveau le QR code."); }, 0); throw e; }
-      try { return ouvrir(r); } catch (e) { if (/session|altéré/.test(e.message)) setTimeout(function () { couper("Connexion refusée par le téléphone. Scanne à nouveau le QR code."); }, 0); throw e; }
+      // 0.4.0 : une réponse qui n'arrive pas (téléphone occupé, réseau lent) n'est pas un doute de
+      // sécurité : l'appel échoue, les fichiers seront relus au prochain ping réussi, et c'est le
+      // ping qui coupe si le téléphone ne répond vraiment plus. Un message refusé coupe toujours.
+      try { r = transportSync("rpc", m); DERNIER = SYNC = Date.now(); } catch (e) { ECHECS++; RESYNC = true; cb("surJournal", "sync", op + " : " + ((e && e.message) || "?")); throw e; }
+      try { return ouvrir(r); } catch (e) { if (/session|altéré|hors ligne/.test(e.message)) setTimeout(function () { couper(/session close/.test(e.message) ? raisonClose(e.message) : /hors ligne/.test(e.message) ? "Accès arrêté sur le téléphone. Scanne à nouveau le QR code pour revenir." : "Connexion refusée par le téléphone. Scanne à nouveau le QR code."); }, 0); throw e; }
     }
+
     function renouveler() {
       var kp = nacl.box.keyPair(), d = appelSync("_cle", { pub: C.b64(kp.publicKey) });
       // la réponse vient d'arriver : nRecep suivant = son numéro + 1
@@ -93,7 +100,8 @@
           if (ETAT === "app") {
             if (p.inactif && t - ACT > p.inactif * 60000) return couper("Session fermée après " + p.inactif + " min sans activité.");
             cb("surInfo", { reste: p.reste == null ? null : p.reste, inactif: p.inactif });
-            if (p.rev && JSON.stringify(p.rev) !== JSON.stringify(REV)) { var avant = REV; REV = p.rev; if (avant) cb("surRevision", p.rev, avant); }
+            if (RESYNC && p.rev) { RESYNC = false; REV = p.rev; cb("surRevision", p.rev, {}); }   // après un appel sans réponse : on relit tout
+            else if (p.rev && JSON.stringify(p.rev) !== JSON.stringify(REV)) { var avant = REV; REV = p.rev; if (avant) cb("surRevision", p.rev, avant); }
             if (t - K.crypto.renouvAt > RENOUV) renouveler();
           }
         }
@@ -102,7 +110,7 @@
         // expire sans que le téléphone soit en cause. On ne le compte pas comme un échec.
         cb("surJournal", "erreur", ETAT + " : " + ((e && (e.name + " " + e.message)) || "?"));
         if (Date.now() - SYNC < 15000 && (e.name === "AbortError" || /abort|délai/i.test(e.message || ""))) return;
-        if (ETAT === "qr" || ETAT === "verif" || ETAT === "app") { ECHECS++; if (/session|altéré/.test(e.message) || ECHECS >= 2) return couper(ETAT === "qr" ? "" : "Le téléphone ne répond plus (Wi-Fi quitté, accès arrêté ou session refusée). Scanne à nouveau le QR code."); }
+        if (ETAT === "qr" || ETAT === "verif" || ETAT === "app") { ECHECS++; if (/session close/.test(e.message) && ETAT !== "qr") return couper(raisonClose(e.message)); if (/hors ligne/.test(e.message) && ETAT !== "qr") return couper("Accès arrêté sur le téléphone. Scanne à nouveau le QR code pour revenir."); if (/session|altéré/.test(e.message) || ECHECS >= 2) return couper(ETAT === "qr" ? "" : "Le téléphone ne répond plus (Wi-Fi quitté, accès arrêté ou session refusée). Scanne à nouveau le QR code."); }
       } finally { OCCUPE = false; }
     }
     return {

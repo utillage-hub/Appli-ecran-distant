@@ -28,23 +28,24 @@
   var SID = /^[A-Za-z0-9_-]{22}$/, QR = /^MCW1\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
   /* Gros contenus : découpés en morceaux chiffrés, chacun avec sa clé (le serveur refuse les requêtes
      de plus de 256 Ko). Entrée (ordinateur → téléphone) : _morceau ; sortie : _suite. */
-  var MORCEAU = 900000, MAX_ENTREE = 64e6, MAX_IDS = 8, FICHIER = 196608;
+  var MORCEAU = 900000, MAX_ENTREE = 64e6, MAX_IDS = 8, FICHIER = 786432;   // 0.4.0 : morceaux de fichier 4 fois plus gros, 4 fois moins d'allers-retours
   var CHEMIN_OK = /^www\/(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9_\-\/.]+\.(html|js|css|png|svg|woff2?|ttf|webp|jpe?g|json)$/;
 
   function creer(opt) {
     opt = opt || {};
     var SILENCE = opt.silence || 10000, DQR = opt.dureeQR || 120000, MAX = opt.max || 1;
-    var actif = false, reseau = true, enAttente = {}, sessions = {}, minuteur = null;
+    var actif = false, reseau = true, enAttente = {}, sessions = {}, minuteur = null, finis = {};   // finis : sessions closes, pour le dire tout de suite à l'ordinateur
     var etat = function (e, i) { try { if (opt.etat) opt.etat(e, i || {}); } catch (x) { } };
 
     function fin(sid, raison) {
-      var s = sessions[sid]; if (!s) return; delete sessions[sid];
+      var s = sessions[sid]; if (!s) return; delete sessions[sid]; finis[sid] = { t: Date.now(), r: String(raison || "").slice(0, 160) };
       s.crypto.effacer(); s.entree = {}; s.sortie = {}; s.fini = true; etat("fin", { session: s, raison: raison || "" });
     }
     function finTout(raison) { Object.keys(sessions).forEach(function (k) { fin(k, raison); }); }
     function tic() {
       var t = Date.now();
       Object.keys(enAttente).forEach(function (k) { if (t - enAttente[k].t > DQR) delete enAttente[k]; });
+      Object.keys(finis).forEach(function (k) { if (t - finis[k].t > 60000) delete finis[k]; });
       Object.keys(sessions).forEach(function (k) {
         var x = sessions[k]; if (!x) return;
         if (t - x.dernier > SILENCE) return fin(k, "L'ordinateur ne répond plus (veille, page fermée ou Wi-Fi).");
@@ -125,8 +126,9 @@
     }
 
     async function traiter(chemin, b, ip) {
-      if (!actif || !reseau) return { err: "hors ligne" };
       b = b && typeof b === "object" ? b : {}; var t = Date.now(), sidOk = typeof b.sid === "string" && SID.test(b.sid);
+      if (sidOk && finis[b.sid]) return { err: "session close" + (finis[b.sid].r ? " : " + finis[b.sid].r : "") };
+      if (!actif || !reseau) return { err: "hors ligne" };
       if (chemin === "hello") {
         if (!sidOk) return { err: "requête" };
         var L = Object.keys(enAttente); if (L.length >= 5) { L.sort(function (x, y) { return enAttente[x].t - enAttente[y].t; }); delete enAttente[L[0]]; }
@@ -169,8 +171,10 @@
        vers des méthodes synchrones, et les opérations que l'hôte fournit dans options.appelSync. */
     function traiterSync(chemin, b) {
       if (chemin !== "rpc") throw new Error("synchrone : rpc seulement");
+      b = b && typeof b === "object" ? b : {};
+      if (typeof b.sid === "string" && finis[b.sid]) return { err: "session close" + (finis[b.sid].r ? " : " + finis[b.sid].r : "") };
       if (!actif || !reseau) return { err: "hors ligne" };
-      b = b && typeof b === "object" ? b : {}; var s = typeof b.sid === "string" && SID.test(b.sid) && sessions[b.sid]; if (!s) return { err: "session" };
+      var s = typeof b.sid === "string" && SID.test(b.sid) && sessions[b.sid]; if (!s) return { err: "session" };
       var m = s.crypto.ouvrir(b);
       if (!m) { if (++s.mauvais >= 3) fin(s.sid, "Connexion coupée : messages invalides reçus."); return { err: "session" }; }
       s.dernier = Date.now(); var d = null, err = "", bascule = null;
@@ -229,16 +233,24 @@
         .then(function (r) { try { NBC.repondre(id, JSON.stringify(r == null ? { err: "vide" } : r)); } catch (e) { } });
     };
     racine.canalReseau = function (up) { if (surReseau) surReseau(!!up); };
+    var arretPrevu = null;
     var crochets = function (ip) { return ip && ip.indexOf(":") >= 0 && ip.charAt(0) !== "[" ? "[" + ip + "]" : (ip || ""); };
     return {
       disponible: !!(NBC && NBC.demarrer),
-      demarrer: function (port) { if (!NBC) throw new Error("Accès depuis l'ordinateur indisponible dans cette version."); var ip = NBC.demarrer(port || 8790); if (!ip) { var why = ""; try { why = NBC.erreur(); } catch (e) { } throw new Error("Le serveur n'a pas pu démarrer" + (why ? " (" + why + ")" : "") + ". Vérifie que le téléphone est sur le Wi-Fi ou partage sa connexion."); } return crochets(ip); },
-      demarrerSur: function (port, secret, ip) { if (!NBC || !NBC.demarrerSur) return this.demarrer(port); var r = NBC.demarrerSur(port || 8790, secret || "", ip || ""); if (!r) { var why = ""; try { why = NBC.erreur(); } catch (e) { } throw new Error("Le serveur n'a pas pu démarrer" + (why ? " (" + why + ")" : "") + ". Vérifie que le téléphone est sur le Wi-Fi ou partage sa connexion."); } return crochets(r); },
+      demarrer: function (port) { if (arretPrevu) { clearTimeout(arretPrevu); arretPrevu = null; } if (!NBC) throw new Error("Accès depuis l'ordinateur indisponible dans cette version."); var ip = NBC.demarrer(port || 8790); if (!ip) { var why = ""; try { why = NBC.erreur(); } catch (e) { } throw new Error("Le serveur n'a pas pu démarrer" + (why ? " (" + why + ")" : "") + ". Vérifie que le téléphone est sur le Wi-Fi ou partage sa connexion."); } return crochets(ip); },
+      demarrerSur: function (port, secret, ip) { if (arretPrevu) { clearTimeout(arretPrevu); arretPrevu = null; try { if (NBC) NBC.arreter(); } catch (e) { } } if (!NBC || !NBC.demarrerSur) return this.demarrer(port); var r = NBC.demarrerSur(port || 8790, secret || "", ip || ""); if (!r) { var why = ""; try { why = NBC.erreur(); } catch (e) { } throw new Error("Le serveur n'a pas pu démarrer" + (why ? " (" + why + ")" : "") + ". Vérifie que le téléphone est sur le Wi-Fi ou partage sa connexion."); } return crochets(r); },
       adresses: function () { try { return NBC && NBC.adresses ? JSON.parse(NBC.adresses()).map(function (a) { a.ip = crochets(a.ip); return a; }) : []; } catch (e) { return []; } },
       reseauNom: function () { try { return NBC && NBC.reseauNom ? NBC.reseauNom() : ""; } catch (e) { return ""; } },
       notifier: function (titre, texte) { try { if (NBC && NBC.notifier) NBC.notifier(titre, texte); } catch (e) { } },
       retirerNotification: function () { try { if (NBC && NBC.retirerNotification) NBC.retirerNotification(); } catch (e) { } },
-      arreter: function () { try { if (NBC) NBC.arreter(); if (NBC && NBC.retirerNotification) NBC.retirerNotification(); } catch (e) { } },
+      // 0.4.0 : le serveur reste ouvert 2,5 s de plus pour répondre « session close » à l'ordinateur,
+      // qui se déconnecte aussitôt au lieu d'attendre deux pings sans réponse
+      arreter: function (delai) {
+        try { if (NBC && NBC.retirerNotification) NBC.retirerNotification(); } catch (e) { }
+        if (arretPrevu) clearTimeout(arretPrevu);
+        var go = function () { arretPrevu = null; try { if (NBC) NBC.arreter(); } catch (e) { } };
+        if (delai === 0) go(); else arretPrevu = setTimeout(go, delai || 2500);
+      },
       adresse: function () { try { return NBC ? crochets(NBC.adresse()) : ""; } catch (e) { return ""; } }
     };
   }

@@ -6,12 +6,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-src 'self' about:; worker-src 'none'; form-action 'none'; base-uri 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<!-- Appli-ecran-distant · canal chiffré · page de l'ordinateur · VERSION_CANAL 0.3.0 · tweetnacl (domaine public), qrcode-generator (MIT) -->
+<!-- Appli-ecran-distant · canal chiffré · page de l'ordinateur · VERSION_CANAL 0.4.0 · tweetnacl (domaine public), qrcode-generator (MIT) -->
 <title>Connexion au téléphone</title>
 <style>
 :root{--bg:#F3F4F7;--surface:#fff;--ink:#161A26;--muted:#5A6175;--line:#DCE0E8;--accent:#2F3FA0;--accent-ink:#fff;--accent-soft:#E7EAF8;--in:#1B7A4D;--warn:#9A6212;--warn-soft:#FBF0DA}
 @media (prefers-color-scheme:dark){:root{--bg:#0E1118;--surface:#171B25;--ink:#E8EAF1;--muted:#9BA2B6;--line:#2A3040;--accent:#8E9CFF;--accent-ink:#0E1118;--accent-soft:#222A4A;--in:#52C48D;--warn:#E6AF4C;--warn-soft:#352A15;color-scheme:dark}}
-*{box-sizing:border-box}html,body{margin:0;height:100%}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overscroll-behavior:none}
 body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 [hidden]{display:none!important}
 .pair{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px 16px}
@@ -35,6 +35,7 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
 #bar.fin{background:var(--warn-soft)}#bar.fin #barReste{color:var(--warn);font-weight:700}#bar.fin i{background:var(--warn)}
 @media (max-width:520px){#barTxt em{display:none}}
 .load{font:600 1rem system-ui,sans-serif;color:var(--muted)}
+.prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden;max-width:320px}.prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
 @media (max-width:620px){.pcard{padding:18px;justify-content:center}.qr{width:220px;height:220px}}
 @media print{body{display:none}}
 </style>
@@ -56,7 +57,7 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
     <div class="vcode" id="vcode">— — —</div>
     <p class="muted">Confirme sur le téléphone s'il est identique. S'il est différent, refuse : un autre appareil essaie de s'intercaler.</p>
   </div>
-  <div class="txt" id="loadTxt" hidden><p class="load">Ouverture de l'application du téléphone…</p></div>
+  <div class="txt" id="loadTxt" hidden><p class="load" id="loadMsg">Ouverture de l'application du téléphone…</p><div class="prog" aria-hidden="true"><i id="loadBar"></i></div></div>
 </div></div>
 <div id="bar" hidden><i aria-hidden="true"></i><span id="barTxt">Connecté au téléphone<em> · chiffré, rien n'est enregistré ici</em></span><span id="barReste" hidden></span><button type="button" class="btn" id="bye">Déconnecter</button></div>
 
@@ -2479,7 +2480,7 @@ var qrcode = function() {
   var C = racine.CanalCommun;
 
   function fetchJSON(chemin, corps) {
-    var ctl = typeof AbortController !== "undefined" ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
+    var ctl = typeof AbortController !== "undefined" ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 13000);   // 0.4.0 : le serveur attend le téléphone jusqu'à 12 s
     return fetch("api/" + chemin, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), cache: "no-store", credentials: "omit", signal: ctl ? ctl.signal : undefined })
       .then(function (r) { clearTimeout(t); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
   }
@@ -2488,11 +2489,14 @@ var qrcode = function() {
     x.send(JSON.stringify(corps)); if (x.status !== 200) throw new Error("HTTP " + x.status); return JSON.parse(x.responseText);
   }
 
+  // « session close : <raison donnée par le téléphone> » → message affiché sur l'ordinateur
+  function raisonClose(m) { var r = String(m || "").split("session close : ")[1] || "Connexion fermée depuis le téléphone."; r = r.replace(/[<>]/g, ""); return (/[.!?]$/.test(r) ? r : r + ".") + " Scanne à nouveau le QR code pour revenir."; }
   function creer(opt) {
     opt = opt || {};
     var transport = opt.transport || fetchJSON, transportSync = opt.transportSync || xhrSync, RENOUV = opt.renouvellement || 5 * 60000;
     var cb = function (nom) { var a = Array.prototype.slice.call(arguments, 1); try { if (opt[nom]) return opt[nom].apply(null, a); } catch (e) { if (racine.console) console.warn("[canal]", nom, e); } };
-    var K = null, ETAT = "arret", ECHECS = 0, SYNC = 0, DERNIER = Date.now(), ACT = Date.now(), GELE = 0, OCCUPE = false, minuteur = null, REV = null;
+    var K = null, ETAT = "arret", ECHECS = 0, SYNC = 0, DERNIER = Date.now(), ACT = Date.now(), GELE = 0, OCCUPE = false, minuteur = null, REV = null, RESYNC = false;
+    var TIC = 1500;   // 0.4.0 : une coupure côté téléphone se voit en moins de 2 s
 
     function nettoyer() { if (K) { C.zero(K.kp.secretKey); if (K.crypto) K.crypto.effacer(); } K = null; }
     function couper(raison) {
@@ -2508,7 +2512,7 @@ var qrcode = function() {
       try { await transport("hello", { sid: sid, ua: String((typeof navigator !== "undefined" && navigator.platform) || "").slice(0, 40) }); }
       catch (e) { ETAT = "injoignable"; cb("surInjoignable"); return; }
       ETAT = "qr"; cb("surQR", "MCW1." + sid + "." + C.b64(kp.publicKey));
-      if (!minuteur) minuteur = setInterval(tic, 2000);
+      if (!minuteur) minuteur = setInterval(tic, TIC);
     }
     function ouvrir(r) {
       if (!r || r.err) throw new Error((r && r.err) || "session");
@@ -2520,9 +2524,13 @@ var qrcode = function() {
     async function appel(op, a) { var k0 = K, m = paquet(op, a), r = await transport("rpc", m); if (K !== k0) throw new Error("session"); return ouvrir(r); }
     function appelSync(op, a) {
       var m = paquet(op, a), r; SYNC = Date.now();
-      try { r = transportSync("rpc", m); DERNIER = SYNC = Date.now(); } catch (e) { setTimeout(function () { if (ETAT === "app") couper("Le téléphone ne répond plus. Scanne à nouveau le QR code."); }, 0); throw e; }
-      try { return ouvrir(r); } catch (e) { if (/session|altéré/.test(e.message)) setTimeout(function () { couper("Connexion refusée par le téléphone. Scanne à nouveau le QR code."); }, 0); throw e; }
+      // 0.4.0 : une réponse qui n'arrive pas (téléphone occupé, réseau lent) n'est pas un doute de
+      // sécurité : l'appel échoue, les fichiers seront relus au prochain ping réussi, et c'est le
+      // ping qui coupe si le téléphone ne répond vraiment plus. Un message refusé coupe toujours.
+      try { r = transportSync("rpc", m); DERNIER = SYNC = Date.now(); } catch (e) { ECHECS++; RESYNC = true; cb("surJournal", "sync", op + " : " + ((e && e.message) || "?")); throw e; }
+      try { return ouvrir(r); } catch (e) { if (/session|altéré|hors ligne/.test(e.message)) setTimeout(function () { couper(/session close/.test(e.message) ? raisonClose(e.message) : /hors ligne/.test(e.message) ? "Accès arrêté sur le téléphone. Scanne à nouveau le QR code pour revenir." : "Connexion refusée par le téléphone. Scanne à nouveau le QR code."); }, 0); throw e; }
     }
+
     function renouveler() {
       var kp = nacl.box.keyPair(), d = appelSync("_cle", { pub: C.b64(kp.publicKey) });
       // la réponse vient d'arriver : nRecep suivant = son numéro + 1
@@ -2551,7 +2559,8 @@ var qrcode = function() {
           if (ETAT === "app") {
             if (p.inactif && t - ACT > p.inactif * 60000) return couper("Session fermée après " + p.inactif + " min sans activité.");
             cb("surInfo", { reste: p.reste == null ? null : p.reste, inactif: p.inactif });
-            if (p.rev && JSON.stringify(p.rev) !== JSON.stringify(REV)) { var avant = REV; REV = p.rev; if (avant) cb("surRevision", p.rev, avant); }
+            if (RESYNC && p.rev) { RESYNC = false; REV = p.rev; cb("surRevision", p.rev, {}); }   // après un appel sans réponse : on relit tout
+            else if (p.rev && JSON.stringify(p.rev) !== JSON.stringify(REV)) { var avant = REV; REV = p.rev; if (avant) cb("surRevision", p.rev, avant); }
             if (t - K.crypto.renouvAt > RENOUV) renouveler();
           }
         }
@@ -2560,7 +2569,7 @@ var qrcode = function() {
         // expire sans que le téléphone soit en cause. On ne le compte pas comme un échec.
         cb("surJournal", "erreur", ETAT + " : " + ((e && (e.name + " " + e.message)) || "?"));
         if (Date.now() - SYNC < 15000 && (e.name === "AbortError" || /abort|délai/i.test(e.message || ""))) return;
-        if (ETAT === "qr" || ETAT === "verif" || ETAT === "app") { ECHECS++; if (/session|altéré/.test(e.message) || ECHECS >= 2) return couper(ETAT === "qr" ? "" : "Le téléphone ne répond plus (Wi-Fi quitté, accès arrêté ou session refusée). Scanne à nouveau le QR code."); }
+        if (ETAT === "qr" || ETAT === "verif" || ETAT === "app") { ECHECS++; if (/session close/.test(e.message) && ETAT !== "qr") return couper(raisonClose(e.message)); if (/hors ligne/.test(e.message) && ETAT !== "qr") return couper("Accès arrêté sur le téléphone. Scanne à nouveau le QR code pour revenir."); if (/session|altéré/.test(e.message) || ECHECS >= 2) return couper(ETAT === "qr" ? "" : "Le téléphone ne répond plus (Wi-Fi quitté, accès arrêté ou session refusée). Scanne à nouveau le QR code."); }
       } finally { OCCUPE = false; }
     }
     return {
@@ -2638,7 +2647,8 @@ var qrcode = function() {
   var URLS = {};
   function octets(b64) { var bin = atob(b64), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
   function coller(parts) { var n = 0, k; for (k = 0; k < parts.length; k++) n += parts[k].length; var u = new Uint8Array(n), o = 0; for (k = 0; k < parts.length; k++) { u.set(parts[k], o); o += parts[k].length; } return u; }
-  async function lireFichier(chemin) { var parts = [], debut = 0, t = 1; while (debut < t) { var r = await canal.appel("_fichier", { chemin: chemin, debut: debut }); t = r.t; var u = octets(r.b); if (!u.length) break; parts.push(u); debut += u.length; } return coller(parts); }
+  var PROG = null;   // 0.4.0 : progression affichée pendant l'ouverture
+  async function lireFichier(chemin) { var parts = [], debut = 0, t = 1; while (debut < t) { var r = await canal.appel("_fichier", { chemin: chemin, debut: debut }); t = r.t; var u = octets(r.b); if (!u.length) break; parts.push(u); debut += u.length; if (PROG) PROG(chemin, debut, t); } return coller(parts); }
   function lireFichierSync(chemin) { var parts = [], debut = 0, t = 1; while (debut < t) { var r = canal.appelSync("_fichier", { chemin: chemin, debut: debut }); t = r.t; var u = octets(r.b); if (!u.length) break; parts.push(u); debut += u.length; } return coller(parts); }
   function cheminDe(v) { var u; try { u = new URL(v, location.origin + HOTE.base); } catch (e) { return null; } if (u.origin !== location.origin) return null; return decodeURIComponent(u.pathname).replace(/^\/+/, ""); }
   function versBlob(c, u) { var ext = (c.split(".").pop() || "").toLowerCase(); return URL.createObjectURL(new Blob([u], { type: TYPES[ext] || "application/octet-stream" })); }
@@ -2681,6 +2691,7 @@ var qrcode = function() {
   }
   async function ouvrirApp() {
     try {
+      var faits = 0; PROG = function (c, d, t) { var p = Math.min(95, Math.round(100 * (faits + d) / Math.max(1, faits + t))); $("loadBar").style.width = p + "%"; $("loadMsg").textContent = "Ouverture de l'application du téléphone… " + p + " %"; if (d >= t) faits += t; };
       HOTE = await canal.appel("_hote");
       if (!HOTE || !HOTE.page) throw new Error("rien à afficher");
       var base = HOTE.page.replace(/[^\/]*$/, ""); HOTE.base = base;
@@ -2693,16 +2704,31 @@ var qrcode = function() {
         for (var k = 0; k < srcs.length; k++) { var c = cheminDe(srcs[k]); if (c && !URLS[c]) URLS[c] = versBlob(c, await lireFichier(c)); }
         html = html.replace(/(<script\b[^>]*\bsrc=["'])([^"']+)(["'])/gi, function (t, a1, v, a3) { var c = cheminDe(v); return c && URLS[c] ? a1 + URLS[c] + a3 : t; });
       }
-      var tete = '<base href="' + base + '"><style>@media print{body{display:none!important}}</style><script>' + PRELUDE + 'window.CANAL_DISTANT=true;window["' + ((HOTE.pont && HOTE.pont.nom) || "AndroidBridge") + '"]=parent.CANAL_PONT;<\/script>';
+      var tete = '<base href="' + base + '"><style>@media print{body{display:none!important}}html,body{overscroll-behavior:none}</style><script>' + PRELUDE + 'window.CANAL_DISTANT=true;window["' + ((HOTE.pont && HOTE.pont.nom) || "AndroidBridge") + '"]=parent.CANAL_PONT;<\/script>';
       html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, function (h) { return h + tete; }) : tete + html;
       cadre = document.createElement("iframe"); cadre.id = "app"; cadre.title = HOTE.titre || "Application du téléphone";
-      cadre.addEventListener("load", function () { try { var w = cadre.contentWindow; ["pointerdown", "keydown", "wheel", "touchstart"].forEach(function (ev) { w.addEventListener(ev, canal.activite, { passive: true, capture: true }); }); w.document.title && (document.title = w.document.title + " · sur l'ordinateur"); } catch (e) { } });
-      document.body.appendChild(cadre); cadre.srcdoc = html;
+      cadre.addEventListener("load", function () { PROG = null; try { var w = cadre.contentWindow; ["pointerdown", "keydown", "wheel", "touchstart", "scroll", "input"].forEach(function (ev) { w.addEventListener(ev, canal.activite, { passive: true, capture: true }); }); w.addEventListener("mousemove", bouge, { passive: true }); ["pointerdown", "keydown"].forEach(function (ev) { w.addEventListener(ev, poserGarde, { passive: true, capture: true }); }); w.document.title && (document.title = w.document.title + " · sur l'ordinateur"); } catch (e) { } });
+      document.body.appendChild(cadre); cadre.srcdoc = html; poserGarde();
       $("pair").hidden = true; $("bar").hidden = false;
     } catch (e) { canal.couper("L'application n'a pas pu s'ouvrir (" + e.message + ")."); }
   }
   function fermerApp() { Object.keys(URLS).forEach(function (k) { try { URL.revokeObjectURL(URLS[k]); } catch (e) { } }); URLS = {}; if (cadre) { try { cadre.srcdoc = ""; } catch (e) { } cadre.remove(); cadre = null; } window.CANAL_PONT = null; HOTE = null; $("bar").hidden = true; document.title = "Connexion au téléphone"; }
   ["pointerdown", "keydown", "wheel"].forEach(function (ev) { addEventListener(ev, canal.activite, { passive: true }); });
+  // la souris qui bouge compte aussi comme une activité (au plus une fois toutes les 5 s)
+  var vuBouger = 0; function bouge() { var t = Date.now(); if (t - vuBouger > 5000) { vuBouger = t; canal.activite(); } }
+  addEventListener("mousemove", bouge, { passive: true });
+  /* 0.4.0 : « Précédent » du navigateur (ou balayage du pavé tactile) ne quitte pas la page : il agit
+     comme le bouton retour du téléphone dans l'application (window.onBack), et la connexion reste. */
+  var garde = false;
+  function poserGarde() { if (garde || !cadre) return; try { history.pushState({ canal: 1 }, ""); garde = true; } catch (e) { } }
+  addEventListener("pointerdown", poserGarde, { passive: true }); addEventListener("keydown", poserGarde, { passive: true });
+  addEventListener("popstate", function () {
+    if (!cadre) return; garde = false; canal.activite();
+    try { var w = cadre.contentWindow; if (typeof w.canalRetour === "function") w.canalRetour(); else if (typeof w.onBack === "function") w.onBack(); } catch (e) { }
+    poserGarde();
+  });
+  // fermer l'onglet ou recharger la page coupe la connexion : le navigateur le demande d'abord
+  addEventListener("beforeunload", function (e) { if (cadre) { e.preventDefault(); e.returnValue = ""; return ""; } });
   $("bye").onclick = function () { canal.couper("Déconnecté. Scanne à nouveau le QR code pour revenir."); };
   addEventListener("pagehide", function () { canal.couper(""); });
   window.CANAL = canal;

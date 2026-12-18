@@ -283,9 +283,11 @@ public class CanalServeur {
                 }
             }
             if (secret.length() > 0) {
+                // 0.4.0 : majuscules et minuscules indifférentes (adresse tapée à la main)
                 String pre = "/" + secret;
-                if ("GET".equals(method) && (path.equals(pre))) { redirect(out, pre + "/"); return; }
-                if (!path.startsWith(pre + "/")) { send(out, 404, "text/plain", new byte[0]); return; }
+                String bas = path.toLowerCase(java.util.Locale.ROOT), preBas = pre.toLowerCase(java.util.Locale.ROOT);
+                if ("GET".equals(method) && (bas.equals(preBas))) { redirect(out, pre + "/"); return; }
+                if (!bas.startsWith(preBas + "/")) { send(out, 404, "text/plain", new byte[0]); return; }
                 path = path.substring(pre.length());
             }
             if ("GET".equals(method) && ("/".equals(path) || path.startsWith("/?"))) {
@@ -342,7 +344,8 @@ public class CanalServeur {
             WebView w = hote.vue();
             if (w != null) w.evaluateJavascript(js, null);
         });
-        try { l.await(6, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+        // 0.4.0 : 12 s (un téléphone lent qui relit un gros fichier ne coupe plus la connexion)
+        try { l.await(12, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
         latches.remove(id);
         String[] r = replies.remove(id);
         return r == null ? null : r[0];

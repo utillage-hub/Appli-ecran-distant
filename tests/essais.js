@@ -40,14 +40,14 @@ const dort = ms => new Promise(r => setTimeout(r, ms));
     appel: async (op, a) => { if (op === "somme") return a.x + a.y; throw new Error("inconnu"); },
     appelSync: (op, a) => op === "somme" ? a.x + a.y : null,
     revisions: () => ({ a: fichiers.rev || 0 }), silence: 6000,
-    fichier: (c, debut, taille) => { const b = Buffer.from(c === "www/index.html" ? "<html>" + "é".repeat(300000) + "</html>" : "x"); return { t: b.length, b: b.subarray(debut, debut + taille).toString("base64") }; },
+    fichier: (c, debut, taille) => { const b = Buffer.from(c === "www/index.html" ? "<html>" + "é".repeat(1000000) + "</html>" : "x"); return { t: b.length, b: b.subarray(debut, debut + taille).toString("base64") }; },
     pont: { objet: () => ({ lire: p => fichiers[p] || "", ecrire: (p, v) => { fichiers[p] = v; return true; }, cacher: () => "x" }), methodes: ["lire", "ecrire"], apres: (m) => { if (m === "ecrire") fichiers.rev = (fichiers.rev || 0) + 1; } }
   });
   tel.demarrer();
-  let qr = "", code = "", connecte = false, coupe = "", revs = [];
+  let qr = "", code = "", connecte = false, coupe = "", revs = [], perdre = 0;
   const pc = CanalOrdinateur.creer({
     transport: async (ch, c) => JSON.parse(JSON.stringify(await tel.traiter(ch, JSON.parse(JSON.stringify(c))))),
-    transportSync: (ch, c) => JSON.parse(JSON.stringify(tel.traiterSync(ch, JSON.parse(JSON.stringify(c))))),
+    transportSync: (ch, c) => { if (perdre > 0) { perdre--; throw new Error("délai dépassé"); } return JSON.parse(JSON.stringify(tel.traiterSync(ch, JSON.parse(JSON.stringify(c))))); },
     surQR: x => { qr = x; }, surCode: c => { code = c; }, surConnecte: () => { connecte = true; }, surCoupe: r => { coupe = r; }, surRevision: r => revs.push(r)
   });
   await pc.demarrer();
@@ -79,7 +79,7 @@ const dort = ms => new Promise(r => setTimeout(r, ms));
   t("grosse réponse découpée puis recollée", r && r.__morceaux && r.n === 3 && tout === fichiers["lourd.txt"]);
   // fichiers de l'application
   const parts = []; let debut = 0, total = 1; while (debut < total) { const f = await pc.appel("_fichier", { chemin: "www/index.html", debut }); total = f.t; const b = Buffer.from(f.b, "base64"); parts.push(b); debut += b.length; }
-  t("page de l'appli reçue par le canal, en morceaux", Buffer.concat(parts).toString() === "<html>" + "é".repeat(300000) + "</html>" && parts.length > 2);
+  t("page de l'appli reçue par le canal, en morceaux", Buffer.concat(parts).toString() === "<html>" + "é".repeat(1000000) + "</html>" && parts.length > 2);
   let interdit = 0; for (const c of ["../secret.json", "www/../donnees/operations.json", "donnees/operations.json", "www/x.exe"]) { try { await pc.appel("_fichier", { chemin: c }); } catch (e) { if (/refusé/.test(e.message)) interdit++; } }
   t("fichiers hors de l'appli refusés", interdit === 4);
 
@@ -108,5 +108,23 @@ const dort = ms => new Promise(r => setTimeout(r, ms));
   tel.reseau(true); await dort(2500);
   confirmer = false; await tel.appairer(qr); await dort(300);
   t("code refusé : pas de connexion", !tel.sessions().length);
-  tel.arreter(); process.exit(ko ? 1 : 0);
+  // 0.4.0 : arrêt depuis le téléphone → l'ordinateur coupe tout de suite (réponse « session close »)
+  confirmer = true; connecte = false; qr = ""; pc.couper(""); coupe = "";
+  for (let i = 0; i < 30 && !qr; i++) await dort(100);
+  await tel.appairer(qr); await dort(3500);
+  t("reconnecté", connecte && pc.etat() === "app");
+  const t0 = Date.now(); tel.arreter();
+  while (!coupe && Date.now() - t0 < 6000) await dort(50);
+  t("arrêt par le téléphone : ordinateur coupé en moins de 2 s", !!coupe && Date.now() - t0 < 2000, (Date.now() - t0) + " ms · " + coupe);
+  // 0.4.0 : un appel synchrone sans réponse ne coupe pas tout seul
+  tel.demarrer(); connecte = false; qr = ""; pc.couper(""); coupe = "";
+  for (let i = 0; i < 40 && !qr; i++) await dort(200);
+  await tel.appairer(qr); await dort(3500);
+  const vraiSync = pc.__ts;
+  t("reconnecté (2)", connecte && pc.etat() === "app");
+  perdre = 1; let echec = false; try { pc.appelSync("_pont", { m: "lire", args: ["a.txt"] }); } catch (e) { echec = true; }
+  await dort(2000);
+  t("un appel sans réponse échoue, la connexion reste", echec && pc.etat() === "app" && !coupe, pc.etat() + " " + coupe);
+  t("et l'appel suivant passe", pc.appelSync("_pont", { m: "lire", args: ["a.txt"] }) === "salut");
+  tel.arreter(0); process.exit(ko ? 1 : 0);
 })().then(() => {}, e => { console.log("ERREUR", e); process.exit(1); }).finally(() => console.log(`\n${ok} réussis, ${ko} échoués`));

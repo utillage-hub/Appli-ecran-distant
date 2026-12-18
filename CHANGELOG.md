@@ -1,5 +1,26 @@
 # Journal des versions
 
+## 0.4.0 — 18/12/2026
+- **« Précédent » ne déconnecte plus** : sur l'ordinateur, le bouton Précédent du navigateur (ou le
+  balayage du pavé tactile) agit comme le bouton retour du téléphone dans l'application
+  (`window.canalRetour()` si l'appli la fournit, sinon `window.onBack()`) ; la page ne se quitte
+  plus par un geste (`overscroll-behavior:none`) ; fermer l'onglet ou recharger demande
+  confirmation tant que l'appli est ouverte.
+- **Une réponse lente ne coupe plus tout** : un appel synchrone sans réponse échoue (l'appli peut
+  le dire), les fichiers sont relus au ping suivant (`surRevision(rev, {})`), et seul le ping
+  décide de couper (deux échecs). Un message refusé ou altéré coupe toujours aussitôt.
+- **Déconnexion rapide** : quand le téléphone ferme une session, il répond « session » à
+  l'ordinateur (même accès arrêté) et garde son serveur 2,5 s (`arreter(delai)`, `arreter(0)`
+  pour tout de suite) ; l'ordinateur pingue toutes les 1,5 s et coupe dès cette réponse, ou dès
+  « hors ligne ». Moins de 2 s au lieu de 4 à 6.
+- **Adresse sans majuscules imposées** : le chemin secret est reconnu quelle que soit la casse
+  (`CanalServeur`).
+- **Ouverture plus rapide** : fichiers de l'appli en morceaux de 768 Ko (au lieu de 192), barre de
+  progression sur l'ordinateur ; le serveur attend le téléphone jusqu'à 12 s (au lieu de 6),
+  l'ordinateur 13 s.
+- **Activité** : la souris qui bouge, le défilement et la frappe comptent pour la coupure
+  d'inactivité.
+
 ## 0.3.0 — 05/12/2026
 - **Adresse secrète** : `NBCanal.demarrerSur(port, secret, ip)` ; l'ordinateur ouvre
   `http://ip:port/<secret>/`, tout le reste répond 404. La page de l'ordinateur appelle `api/…` en
