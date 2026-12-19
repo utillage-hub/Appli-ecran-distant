@@ -17,10 +17,11 @@
      options.fichier(chemin, debut, taille) → {t, b} : un morceau (base64) d'un fichier de l'application
                                         (défaut : NBCanal.lireFichier sur Android) — le code de l'appli
                                         passe ainsi par le canal chiffré, jamais en clair
+     options.flux                       image en direct (voir flux-telephone.js) : opération « _flux »
      options.silence (10 s), options.dureeQR (2 min), options.max (1 session)
    Requêtes de l'ordinateur : canal.traiter(chemin, corps) → réponse JSON
      hello {sid, ua} · poll {sid} · rpc {sid, n, nonce, box}
-   Opérations réservées : _ping, _cle, _fin, _pont, _hote, _fichier, _morceau, _suite, _appareil
+   Opérations réservées : _ping, _cle, _fin, _pont, _hote, _fichier, _morceau, _suite, _appareil, _flux
    ===================================================================== */
 (function (racine) {
   "use strict";
@@ -39,7 +40,7 @@
 
     function fin(sid, raison) {
       var s = sessions[sid]; if (!s) return; delete sessions[sid]; finis[sid] = { t: Date.now(), r: String(raison || "").slice(0, 160) };
-      s.crypto.effacer(); s.entree = {}; s.sortie = {}; s.fini = true; etat("fin", { session: s, raison: raison || "" });
+      s.crypto.effacer(); s.entree = {}; s.sortie = {}; s.fini = true; if (opt.flux) try { opt.flux.sessionFinie(s); } catch (e) { } etat("fin", { session: s, raison: raison || "" });
     }
     function finTout(raison) { Object.keys(sessions).forEach(function (k) { fin(k, raison); }); }
     function tic() {
@@ -158,6 +159,7 @@
         else if (m.op === "_suite") d = suite(s, m.a);
         else if (m.op === "_fichier") d = fichier(m.a);
         else if (m.op === "_appareil") { s.appareil = appareil(m.a); etat("appareil", { session: s }); d = { ok: 1 }; }
+        else if (m.op === "_flux") { if (!opt.flux) throw new Error("image en direct indisponible"); d = opt.flux.op(m.a, s); }
         else if (m.op === "_hote") d = opt.hote ? opt.hote(s) : null;
         else { s.nOps++; d = await opt.appel(m.op, m.a, s); }
       } catch (e) { err = (e && e.message) || "erreur"; }
@@ -272,5 +274,5 @@
       return [nav, sys].filter(Boolean).join(" · ") || "Appareil inconnu";
     }
   };
-  racine.CanalTelephone = { version: "0.3.0", creer: creer, android: android, historique: historique };
+  racine.CanalTelephone = { version: "0.5.0", creer: creer, android: android, historique: historique };
 })(typeof window !== "undefined" ? window : globalThis);

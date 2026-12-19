@@ -22,6 +22,8 @@ public class CanalPont {
     private final WebView web;
     private final CanalServeur serveur;
     private ConnectivityManager.NetworkCallback rappel;
+    private final FluxImages flux = new FluxImages();
+    private final CaptureEcran capture;
 
     public CanalPont(Activity act, WebView web, String page) {
         this.act = act; this.web = web;
@@ -29,6 +31,7 @@ public class CanalPont {
             @Override public Activity activite() { return CanalPont.this.act; }
             @Override public WebView vue() { return CanalPont.this.web; }
         }, page);
+        this.serveur.flux(flux); this.capture = new CaptureEcran(act, flux);
         try {
             ConnectivityManager cm = (ConnectivityManager) act.getSystemService(Activity.CONNECTIVITY_SERVICE);
             rappel = new ConnectivityManager.NetworkCallback() {
@@ -44,6 +47,7 @@ public class CanalPont {
     }
 
     public void fermer() {
+        fluxArreter();
         try { serveur.stop(); } catch (Exception ignored) { }
         retirerNotification();
         try { if (recepteur != null) act.unregisterReceiver(recepteur); } catch (Exception ignored) { }
@@ -108,6 +112,19 @@ public class CanalPont {
             return "{\"t\":" + t + ",\"b\":\"" + b + "\"}";
         } catch (Exception e) { dernier = null; dernierNom = null; return ""; }
     }
+
+    /* ---------- 0.5.0 : image en direct de notre appli (voir canal/flux-telephone.js) ---------- */
+    @JavascriptInterface public void fluxRegler(int epoque, String cle, String jetons) {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(jetons); String[] j = new String[a.length()];
+            for (int i = 0; i < j.length; i++) j[i] = a.getString(i);
+            byte[] k = android.util.Base64.decode(cle, android.util.Base64.URL_SAFE | android.util.Base64.NO_PADDING);
+            flux.regler(epoque, k, j); java.util.Arrays.fill(k, (byte) 0);
+            if (flux.ouvert()) capture.demarrer(); else capture.arreter();
+        } catch (org.json.JSONException | IllegalArgumentException e) { fluxArreter(); }
+    }
+    @JavascriptInterface public void fluxArreter() { flux.fermer(); capture.arreter(); }
+    @JavascriptInterface public String fluxMesures() { return flux.mesures(); }
 
     /** Ancien fonctionnement : servir aussi le code de l'appli en clair (GET /www/…). */
     public void servirFichiersEnClair(boolean oui) { serveur.servirFichiers(oui); }

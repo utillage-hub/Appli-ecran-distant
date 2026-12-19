@@ -83,3 +83,17 @@ mémoire vive, `indexedDB` et les service workers sont désactivés, l'impressio
 | Java `NBCanal` | `demarrerSur(port, secret, ip)`, `adresses()`, `reseauNom()`, `notifier(titre, texte)`, `retirerNotification()` |
 | Téléphone | `confirmer` → `{ok, duree}` · événements `appareil`, `bientot`, `refus` · `canal.prolonger(min)` · `CanalTelephone.historique` · `android.demarrerSur/adresses/reseauNom/notifier/retirerNotification` · `window.canalNotification(action)` |
 | Ordinateur | barre « Reste … », se décrit au téléphone, `surInfo`, `surJournal` |
+
+## Ajouts de la 0.5.0 (rétrocompatibles) : image en direct
+
+```js
+const flux = FluxTelephone.creer({ surSpectateurs: n => … });   // n ordinateurs regardent : à afficher en permanence
+const canal = CanalTelephone.creer({ …, flux: flux, max: 3, hote: () => ({ mode: "image", titre: "Mon appli" }) });
+```
+- Fichiers Java de plus à recopier : `Boite.java`, `FluxImages.java`, `CaptureEcran.java`. Aucune permission, aucune ligne
+  de plus dans l'activité : `CanalPont` s'en occupe.
+- `NBCanal` : `fluxRegler(epoque, cle, jetons)`, `fluxArreter()`, `fluxMesures()` ; appelées par `FluxTelephone`.
+- Serveur : `GET /flux/<jeton>/<numéro>` rend l'image suivante, déjà chiffrée, 204 si rien de neuf en 3 s, 404 si le
+  jeton n'est pas celui d'un ordinateur connecté. Le jeton passe en clair : sans la clé, il ne donne que du bruit.
+- Opération réservée du canal : `_flux`.
+- **À la charge de l'appli** : dire combien d'ordinateurs regardent, et offrir une coupure immédiate (`canal.couper()`).

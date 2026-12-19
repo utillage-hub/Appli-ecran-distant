@@ -207,13 +207,16 @@ public class CanalServeur {
             }
         }
         running = true;
-        pool = Executors.newFixedThreadPool(4);
+        // 0.5.0 : une demande d'image attend la suivante ; elle ne doit pas prendre la place des messages
+        pool = new java.util.concurrent.ThreadPoolExecutor(4, 24, 20, TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<Runnable>(), new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy() {
+            @Override public void rejectedExecution(Runnable r, java.util.concurrent.ThreadPoolExecutor e) { if (r instanceof Client) ((Client) r).fermer(); }
+        });
         loop = new Thread(() -> {
             while (running) {
                 try {
                     final Socket s = server.accept();
                     s.setSoTimeout(8000);
-                    pool.execute(() -> handle(s));
+                    pool.execute(new Client(s));
                 } catch (Exception e) {
                     if (!running) break;
                 }
@@ -262,6 +265,18 @@ public class CanalServeur {
         }
     }
 
+    private final class Client implements Runnable {
+        private final Socket s;
+        Client(Socket s) { this.s = s; }
+        @Override public void run() { handle(s); }
+        void fermer() { try { s.close(); } catch (Exception ignored) { } }   // trop de monde : l'ordinateur réessaiera
+    }
+
+    /** 0.5.0 : images en direct. GET /flux/<jeton>/<numéro> rend la première image plus récente, déjà chiffrée. */
+    private volatile FluxImages flux;
+    public void flux(FluxImages f) { flux = f; }
+    private static final java.util.regex.Pattern FLUX = java.util.regex.Pattern.compile("/flux/([A-Za-z0-9_-]{22})/([0-9]{1,15})");
+
     private void handle(Socket s) {
         try (Socket sock = s) {
             InetAddress client = sock.getInetAddress();
@@ -292,6 +307,13 @@ public class CanalServeur {
             }
             if ("GET".equals(method) && ("/".equals(path) || path.startsWith("/?"))) {
                 send(out, 200, "text/html; charset=utf-8", asset(page));
+                return;
+            }
+            if ("GET".equals(method) && path.startsWith("/flux/")) {
+                FluxImages f = flux; java.util.regex.Matcher m = FLUX.matcher(path);
+                if (f == null || !m.matches() || !f.autorise(m.group(1))) { send(out, 404, "text/plain", new byte[0]); return; }
+                byte[] p = f.suivante(m.group(1), Long.parseLong(m.group(2)), 3000);
+                if (p == null) send(out, f.autorise(m.group(1)) ? 204 : 404, "text/plain", new byte[0]); else send(out, 200, "application/octet-stream", p);
                 return;
             }
             // fichiers de l'application (son code, ses bibliothèques, ses images) : jamais les données
@@ -379,7 +401,7 @@ public class CanalServeur {
     }
 
     private static void send(OutputStream out, int code, String type, byte[] body) throws Exception {
-        String status = code == 200 ? "OK" : code == 403 ? "Forbidden" : code == 404 ? "Not Found" : code == 413 ? "Payload Too Large" : code == 429 ? "Too Many Requests" : code == 503 ? "Service Unavailable" : "Bad Request";
+        String status = code == 200 ? "OK" : code == 204 ? "No Content" : code == 403 ? "Forbidden" : code == 404 ? "Not Found" : code == 413 ? "Payload Too Large" : code == 429 ? "Too Many Requests" : code == 503 ? "Service Unavailable" : "Bad Request";
         String head = "HTTP/1.1 " + code + " " + status + "\r\n"
                 + "Content-Type: " + type + "\r\n"
                 + "Content-Length: " + body.length + "\r\n"

@@ -1,5 +1,20 @@
 # Journal des versions
 
+## 0.5.0 — 19/12/2026
+- **Image en direct, mode application** : l'ordinateur voit l'écran de l'appli tel qu'il est sur le téléphone, sans
+  permission. Les notifications et les autres applis n'y sont jamais. `hote` répond `{ mode: "image", titre }`.
+- **Encodée et chiffrée une seule fois** pour tous les ordinateurs, avec une clé de flux distincte (XSalsa20-Poly1305
+  en Java, compatible tweetnacl). La clé change à chaque arrivée, à chaque départ et toutes les 5 minutes : un
+  ordinateur parti ne peut plus rien lire.
+- **Jamais de retard** : chaque ordinateur demande l'image suivante, un réseau lent en saute. Le téléphone ne capture
+  que si quelqu'un regarde, et n'envoie rien quand l'écran est immobile, après une dernière image fine.
+- Taille et cadence s'adaptent au téléphone. Android 8 et plus : copie par la puce graphique. Android 7 : la page se
+  redessine, plus lentement et sans les vues 3D.
+- L'ordinateur affiche la cadence, le plein écran, et dit quand l'appli n'est plus à l'écran du téléphone.
+- Le téléphone qui sert compte comme une activité : pas de coupure d'inactivité pendant une démonstration.
+- Serveur : jusqu'à 24 demandes en même temps au lieu de 4. Rien ne change pour une appli qui n'utilise pas l'image.
+- **Pas encore essayé sur un téléphone.** Pas de son, pas d'écran complet, pas de pilotage.
+
 ## 0.4.0 — 18/12/2026
 - **« Précédent » ne déconnecte plus** : sur l'ordinateur, le bouton Précédent du navigateur (ou le
   balayage du pavé tactile) agit comme le bouton retour du téléphone dans l'application

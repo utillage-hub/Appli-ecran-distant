@@ -25,6 +25,7 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
 .off{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:8px 12px;font-weight:600;margin:0 0 10px}
 .btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:8px 14px;cursor:pointer;font:600 .9rem system-ui,sans-serif;min-height:40px}
 .btn:hover{border-color:var(--accent)}
+#ecran{position:fixed;top:44px;left:0;right:0;bottom:0;background:#0b0d12;display:flex;align-items:center;justify-content:center;overflow:hidden}#ecran canvas{display:block;max-width:100%;max-height:100%}#ecran:fullscreen{top:0}#ecranMsg{position:absolute;left:16px;right:16px;bottom:24px;text-align:center;pointer-events:none}#ecranMsg span{display:inline-block;background:rgba(0,0,0,.78);color:#fff;border-radius:12px;padding:8px 16px;font-weight:600}
 #app{position:fixed;top:44px;left:0;right:0;bottom:0;width:100%;height:calc(100% - 44px);border:0;background:var(--bg)}
 #bar{position:fixed;left:0;right:0;top:0;height:44px;z-index:5;display:flex;align-items:center;justify-content:space-between;background:var(--surface);border-bottom:1px solid var(--line);padding:0 6px 0 14px;font:600 .78rem system-ui,sans-serif;color:var(--muted)}
 #bar>*{margin-right:8px}#bar>*:last-child{margin-right:0}
@@ -58,12 +59,13 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
   </div>
   <div class="txt" id="loadTxt" hidden><p class="load" id="loadMsg">Ouverture de l'application du téléphone…</p><div class="prog" aria-hidden="true"><i id="loadBar"></i></div></div>
 </div></div>
-<div id="bar" hidden><i aria-hidden="true"></i><span id="barTxt">Connecté au téléphone<em> · chiffré, rien n'est enregistré ici</em></span><span id="barReste" hidden></span><button type="button" class="btn" id="bye">Déconnecter</button></div>
+<div id="bar" hidden><i aria-hidden="true"></i><span id="barTxt">Connecté au téléphone<em> · chiffré, rien n'est enregistré ici</em></span><span id="barReste" hidden></span><span id="barFlux" hidden style="flex:none;font-variant-numeric:tabular-nums"></span><button type="button" class="btn" id="plein" hidden>Plein écran</button><button type="button" class="btn" id="bye">Déconnecter</button></div>
 
 <script>/*__NACL__*/</script>
 <script>/*__QR__*/</script>
 <script>/*__CANAL_COMMUN__*/</script>
 <script>/*__CANAL_ORDINATEUR__*/</script>
+<script>/*__FLUX_ORDINATEUR__*/</script>
 <script>
 "use strict";
 /* Page de l'ordinateur : connexion, puis l'application du téléphone elle-même, chargée telle quelle.
@@ -85,7 +87,7 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
     surQR: function (t) { window.CANAL_QR = t; var q = qrcode(0, "M"); q.addData(t); q.make(); $("qr").innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); $("qr").hidden = false; $("pairTxt").hidden = false; $("verTxt").hidden = true; $("loadTxt").hidden = true; if (DEMO) parent.postMessage({ canal: "qr", texte: t }, "*"); },
     surCode: function (c) { $("vcode").textContent = c.slice(0, 3) + " " + c.slice(3); $("qr").hidden = true; $("pairTxt").hidden = true; $("verTxt").hidden = false; },
     surConnecte: function () { $("verTxt").hidden = true; $("loadTxt").hidden = false; decrireAppareil(); ouvrirApp(); },
-    surInfo: function (i) {
+    surInfo: function (i) { mesurer();
       var r = i && i.reste, el = $("barReste"); if (!el) return;
       if (r == null) { el.hidden = true; $("bar").classList.remove("fin"); return; }
       var m = Math.ceil(r / 60); el.hidden = false; el.textContent = r <= 120 ? "Fin dans " + (r < 60 ? r + " s" : m + " min") + " · prolonge depuis le téléphone" : "Reste " + (m >= 60 ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") : m + " min");
@@ -173,6 +175,7 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
     try {
       var faits = 0; PROG = function (c, d, t) { var p = Math.min(95, Math.round(100 * (faits + d) / Math.max(1, faits + t))); $("loadBar").style.width = p + "%"; $("loadMsg").textContent = "Ouverture de l'application du téléphone… " + p + " %"; if (d >= t) faits += t; };
       HOTE = await canal.appel("_hote");
+      if (HOTE && HOTE.mode === "image") return ouvrirEcran();
       if (!HOTE || !HOTE.page) throw new Error("rien à afficher");
       var base = HOTE.page.replace(/[^\/]*$/, ""); HOTE.base = base;
       var html = DEMO ? await canal.appel("_page") : new TextDecoder().decode(await lireFichier(HOTE.page.replace(/^\/+/, "")));
@@ -192,7 +195,25 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
       $("pair").hidden = true; $("bar").hidden = false;
     } catch (e) { canal.couper("L'application n'a pas pu s'ouvrir (" + e.message + ")."); }
   }
-  function fermerApp() { Object.keys(URLS).forEach(function (k) { try { URL.revokeObjectURL(URLS[k]); } catch (e) { } }); URLS = {}; if (cadre) { try { cadre.srcdoc = ""; } catch (e) { } cadre.remove(); cadre = null; } window.CANAL_PONT = null; HOTE = null; $("bar").hidden = true; document.title = "Connexion au téléphone"; }
+  /* ---------- 0.5.0 : image en direct (hote().mode === "image") ---------- */
+  var ecran = null;
+  async function ouvrirEcran() {
+    var z = document.createElement("div"); z.id = "ecran"; z.innerHTML = '<canvas width="2" height="2" role="img"></canvas><p id="ecranMsg"><span>En attente de la première image…</span></p>'; document.body.appendChild(z);
+    var c = z.firstChild, g = c.getContext("2d"), msg = z.lastChild; c.setAttribute("aria-label", HOTE.titre || "Écran du téléphone");
+    var tailler = function () { if (c.width < 3) return; var k = Math.min(z.clientWidth / c.width, z.clientHeight / c.height); c.style.width = Math.floor(c.width * k) + "px"; c.style.height = Math.floor(c.height * k) + "px"; };
+    var dire = function (t) { msg.hidden = !t; msg.firstChild.textContent = t || ""; };
+    var decoder = function (u) { var b = new Blob([u], { type: "image/jpeg" }); if (window.createImageBitmap) return createImageBitmap(b); return new Promise(function (ok, ko) { var i = new Image(), a = URL.createObjectURL(b); i.onload = function () { URL.revokeObjectURL(a); ok(i); }; i.onerror = function () { URL.revokeObjectURL(a); ko(new Error("image illisible")); }; i.src = a; }); };
+    ecran = { z: z, tailler: tailler, flux: FluxOrdinateur.creer({ canal: canal, chercher: DEMO ? parent.canalDemoFlux : undefined,
+      dessiner: async function (j) { var i = await decoder(j); if (!ecran) return; if (c.width !== i.width || c.height !== i.height) { c.width = i.width; c.height = i.height; tailler(); } g.drawImage(i, 0, 0); if (i.close) i.close(); dire(""); },
+      pause: function (oui) { if (oui) dire("L'application n'est plus à l'écran du téléphone."); } }) };
+    addEventListener("resize", tailler); document.title = (HOTE.titre || "Écran du téléphone") + " · sur l'ordinateur";
+    await ecran.flux.demarrer(); $("pair").hidden = true; $("bar").hidden = false; $("plein").hidden = !z.requestFullscreen; $("barFlux").hidden = false; $("barFlux").textContent = "";
+  }
+  function mesurer() { if (!ecran) return; var m = ecran.flux.mesure(), t = ecran.z.querySelector("canvas"); window.CANAL_MESURE = m; $("barFlux").textContent = m.ips < .5 ? "Écran immobile" : Math.round(m.ips) + " images/s"; $("barFlux").title = t.width + " × " + t.height + " · " + Math.round(m.ko) + " Ko par image · " + m.debit.toFixed(1) + " Mbit/s"; }
+  function fermerEcran() { if (!ecran) return; ecran.flux.arreter(); removeEventListener("resize", ecran.tailler); ecran.z.remove(); ecran = null; $("barFlux").hidden = $("plein").hidden = true; }
+  $("plein").onclick = function () { if (ecran) ecran.z.requestFullscreen().catch(function () { }); };
+  document.addEventListener("fullscreenchange", function () { if (ecran) ecran.tailler(); });
+  function fermerApp() { fermerEcran(); Object.keys(URLS).forEach(function (k) { try { URL.revokeObjectURL(URLS[k]); } catch (e) { } }); URLS = {}; if (cadre) { try { cadre.srcdoc = ""; } catch (e) { } cadre.remove(); cadre = null; } window.CANAL_PONT = null; HOTE = null; $("bar").hidden = true; document.title = "Connexion au téléphone"; }
   ["pointerdown", "keydown", "wheel"].forEach(function (ev) { addEventListener(ev, canal.activite, { passive: true }); });
   // la souris qui bouge compte aussi comme une activité (au plus une fois toutes les 5 s)
   var vuBouger = 0; function bouge() { var t = Date.now(); if (t - vuBouger > 5000) { vuBouger = t; canal.activite(); } }
@@ -200,15 +221,15 @@ h1{margin:0 0 6px;font-size:1.45rem;letter-spacing:-.01em}ol{margin:12px 0;paddi
   /* 0.4.0 : « Précédent » du navigateur (ou balayage du pavé tactile) ne quitte pas la page : il agit
      comme le bouton retour du téléphone dans l'application (window.onBack), et la connexion reste. */
   var garde = false;
-  function poserGarde() { if (garde || !cadre) return; try { history.pushState({ canal: 1 }, ""); garde = true; } catch (e) { } }
+  function poserGarde() { if (garde || !(cadre || ecran)) return; try { history.pushState({ canal: 1 }, ""); garde = true; } catch (e) { } }
   addEventListener("pointerdown", poserGarde, { passive: true }); addEventListener("keydown", poserGarde, { passive: true });
   addEventListener("popstate", function () {
-    if (!cadre) return; garde = false; canal.activite();
+    if (!cadre && !ecran) return; garde = false; canal.activite(); if (ecran) return poserGarde();
     try { var w = cadre.contentWindow; if (typeof w.canalRetour === "function") w.canalRetour(); else if (typeof w.onBack === "function") w.onBack(); } catch (e) { }
     poserGarde();
   });
   // fermer l'onglet ou recharger la page coupe la connexion : le navigateur le demande d'abord
-  addEventListener("beforeunload", function (e) { if (cadre) { e.preventDefault(); e.returnValue = ""; return ""; } });
+  addEventListener("beforeunload", function (e) { if (cadre || ecran) { e.preventDefault(); e.returnValue = ""; return ""; } });
   $("bye").onclick = function () { canal.couper("Déconnecté. Scanne à nouveau le QR code pour revenir."); };
   addEventListener("pagehide", function () { canal.couper(""); });
   window.CANAL = canal;

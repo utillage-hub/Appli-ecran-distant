@@ -12,7 +12,10 @@ Il doit pouvoir **tourner seul**, et Mes comptes vient s'y brancher en abandonna
 
 **0.1.0 : le canal chiffré est en place** et Mes comptes s'y branche : l'ordinateur affiche
 **l'application entière du téléphone**, la même interface, par un pont distant chiffré (voir
-`docs/PONT.md`). Le flux d'images (écran complet) reste à faire. Brief complet dans le projet
+`docs/PONT.md`).
+
+**0.5.0 : l'image en direct** de notre propre appli, chiffrée, pour plusieurs ordinateurs. Restent la
+mesure sur un vrai téléphone, le son, l'écran complet et le pilotage. Brief complet dans le projet
 Claude « Application Android », document `claude/ecran-distant-brief.md`.
 
 ## Ce qui est décidé
