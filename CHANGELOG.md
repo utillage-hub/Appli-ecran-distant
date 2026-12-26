@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 0.6.0 — 26/12/2026
+- **Tout le téléphone** : autres applis, accueil, notifications. Android demande l'accord à chaque fois. Seulement quand un
+  ordinateur confirmé par le code à 6 chiffres regarde ; dès que le dernier part, la projection s'arrête.
+- **Prévenir et couper** : une notification permanente avec « Arrêter », et un bouton « Arrêter » par-dessus les autres
+  applis, déplaçable. Sans l'autorisation d'afficher ce bouton, le mode ne démarre pas. Un toucher coupe l'image aussitôt,
+  sans attendre la page, puis ferme les sessions.
+- Même flux chiffré, mêmes tailles et cadences que le mode application. L'écran qui tourne est suivi.
+- Notification « Ordinateur connecté » : icône fixe dessinée par le module.
+- Rétrocompatible : sans `ServiceEcran` dans le manifeste, `NBCanal.entierPossible()` rend faux et rien ne change.
+- **Compilé, pas encore essayé sur un téléphone.** Pas de son, pas de pilotage.
+
 ## 0.5.0 — 19/12/2026
 - **Image en direct, mode application** : l'ordinateur voit l'écran de l'appli tel qu'il est sur le téléphone, sans
   permission. Les notifications et les autres applis n'y sont jamais. `hote` répond `{ mode: "image", titre }`.

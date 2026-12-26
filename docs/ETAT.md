@@ -1,6 +1,6 @@
 # État d'avancement — Appli-ecran-distant
 
-Mis à jour le 19/12/2026.
+Mis à jour le 26/12/2026.
 
 | Étape (ordre de `CLAUDE.md`) | État |
 |---|---|
@@ -10,7 +10,7 @@ Mis à jour le 19/12/2026.
 | 2. Flux d'images chiffré, mode application | **Écrit** en 0.5.0, essayé hors Android (22 essais, deux ordinateurs) |
 | 3. Cadence mesurée sur un Android 7 | **À faire avant d'aller plus loin** : la barre de l'ordinateur donne les images par seconde |
 | 4. Son, puis spectateurs multiples | À faire |
-| 5. Mode écran complet (trois régimes de service) | À faire |
+| 5. Mode écran complet (trois régimes de service) | **Écrit** en 0.6.0, avancé à la demande de l'utilisateur (26/12). Compilé, pas essayé sur un téléphone |
 | 6. Pilotage | Plus tard |
 
 ## Ce que le canal sait faire aujourd'hui
@@ -30,4 +30,4 @@ Mis à jour le 19/12/2026.
 | Application | Version du canal | Depuis |
 |---|---|---|
 | Mes comptes | 0.2.0 | v2.31 (05/12/2026) |
-| Caisse à Outils | — | pas encore |
+| Caisse à Outils | 0.6.0 | v2.2 (branche `v2.0`) |

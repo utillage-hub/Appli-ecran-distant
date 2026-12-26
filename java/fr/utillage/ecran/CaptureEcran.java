@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit;
  * Android 8 et plus : PixelCopy, la copie se fait par la puce graphique. Android 7 : la vue se redessine
  * dans une image, plus lentement et sans les vues 3D.
  *
+ * Tout le téléphone (0.6.0) : quand ServiceEcran projette, c'est son image qui part, même si notre appli n'est plus à l'écran.
+ *
  * Taille et cadence suivent ce que le téléphone arrive à faire. Écran immobile : une image fine, puis plus rien.
  */
 final class CaptureEcran implements Application.ActivityLifecycleCallbacks {
@@ -73,7 +75,8 @@ final class CaptureEcran implements Application.ActivityLifecycleCallbacks {
         try {
             while (actif) {
                 if (!flux.attendreDemande(1000)) continue;
-                if (!visible) {
+                ServiceEcran entier = Build.VERSION.SDK_INT >= 21 ? ServiceEcran.courant() : null;
+                if (!visible && entier == null) {
                     if (!pauseDite || flux.vide()) { flux.publier(null, 0, 0, 0, FluxImages.ETAT_PAUSE, 0, 0); pauseDite = true; }
                     Thread.sleep(250); continue;
                 }
@@ -81,12 +84,13 @@ final class CaptureEcran implements Application.ActivityLifecycleCallbacks {
                 long attente = 50 - (System.nanoTime() - dernier) / 1000000L;   // 20 images par seconde au plus
                 if (attente > 0) Thread.sleep(attente);
                 dernier = System.nanoTime();
-                View v = act.getWindow().getDecorView(); int W = v.getWidth(), H = v.getHeight();
+                View v = act.getWindow().getDecorView(); int W, H;
+                if (entier != null) { android.graphics.Point t = entier.taille(); W = t.x; H = t.y; } else { W = v.getWidth(); H = v.getHeight(); }
                 if (W <= 0 || H <= 0) { Thread.sleep(200); continue; }
                 double k = Math.min(1, COTES[cran] / (double) Math.max(W, H)); int w = Math.max(2, (int) Math.round(W * k)) & ~1, h = Math.max(2, (int) Math.round(H * k)) & ~1;
                 if (b == null || b.getWidth() != w || b.getHeight() != h) { b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); }
                 long t0 = System.nanoTime();
-                if (!photographier(v, b, W, H)) { Thread.sleep(200); continue; }
+                if (!(entier != null ? entier.photographier(b) : photographier(v, b, W, H))) { Thread.sleep(entier != null ? 40 : 200); continue; }
                 long t1 = System.nanoTime();
                 boolean pareil = avant != null && avant.getWidth() == w && avant.getHeight() == h && avant.sameAs(b);
                 if (pareil && !flux.vide()) {

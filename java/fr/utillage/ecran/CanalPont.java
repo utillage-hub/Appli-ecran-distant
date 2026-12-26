@@ -12,6 +12,7 @@ import android.webkit.WebView;
  *   canal = new CanalPont(this, web, "www/canal/ordinateur.html");
  *   web.addJavascriptInterface(canal, "NBCanal");
  *   … et dans onDestroy() : canal.fermer();
+ *   … et dans onActivityResult() : if (canal.resultat(demande, resultat, donnees)) return;   (écran complet, 0.6.0)
  * Côté page : NBCanal.demarrer(port) → adresse ou "" · NBCanal.arreter() · NBCanal.repondre(id, json)
  *   · NBCanal.adresse() · NBCanal.erreur() · NBCanal.lireFichier(chemin, debut, taille) → {"t","b"}
  *   (code de l'appli envoyé par le canal chiffré) ; le téléphone reçoit window.canalNatif(id, chemin, corps)
@@ -82,7 +83,8 @@ public class CanalPont {
                 android.content.Intent ouvrir = act.getPackageManager().getLaunchIntentForPackage(act.getPackageName());
                 android.app.PendingIntent ouvrirPi = ouvrir == null ? null : android.app.PendingIntent.getActivity(act, 2, ouvrir, fl);
                 android.app.Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(act, CANAL_NOTIF) : new android.app.Notification.Builder(act);
-                b.setSmallIcon(android.R.drawable.stat_sys_upload_done).setContentTitle(titre).setContentText(texte).setOngoing(true).setOnlyAlertOnce(true)
+                ServiceEcran.poserIcone(b);
+                b.setContentTitle(titre).setContentText(texte).setOngoing(true).setOnlyAlertOnce(true)
                  .addAction(new android.app.Notification.Action.Builder(null, "Déconnecter", couper).build());
                 if (ouvrirPi != null) b.setContentIntent(ouvrirPi);
                 nm.notify(NOTIF_ID, b.build());
@@ -123,8 +125,57 @@ public class CanalPont {
             if (flux.ouvert()) capture.demarrer(); else capture.arreter();
         } catch (org.json.JSONException | IllegalArgumentException e) { fluxArreter(); }
     }
-    @JavascriptInterface public void fluxArreter() { flux.fermer(); capture.arreter(); }
+    @JavascriptInterface public void fluxArreter() { flux.fermer(); capture.arreter(); ServiceEcran.arreter(); }   // plus personne ne regarde : l'écran complet s'arrête aussi
     @JavascriptInterface public String fluxMesures() { return flux.mesures(); }
+
+    /* ---------- 0.6.0 : tout le téléphone (voir ServiceEcran) ---------- */
+    private static final int DEMANDE_ENTIER = 47112, DEMANDE_BOUTON = 47113;
+    /** Vrai si l'hôte a déclaré ServiceEcran dans son manifeste. */
+    @JavascriptInterface public boolean entierPossible() {
+        try { act.getPackageManager().getServiceInfo(new android.content.ComponentName(act, ServiceEcran.class), 0); return true; } catch (android.content.pm.PackageManager.NameNotFoundException e) { return false; }
+    }
+    /** Vrai si le bouton « Arrêter » peut s'afficher par-dessus les autres applis. Sans lui, pas d'écran complet. */
+    @JavascriptInterface public boolean entierBouton() { return ServiceEcran.boutonPermis(act); }
+    /** Ouvre le réglage d'Android « Afficher par-dessus les autres applis » ; au retour : canalEntier("bouton" ou "sansbouton"). */
+    @JavascriptInterface public void entierReglage() {
+        act.runOnUiThread(() -> {
+            try { act.startActivityForResult(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + act.getPackageName())), DEMANDE_BOUTON); }
+            catch (android.content.ActivityNotFoundException e) { entierDit("refus", "Ce téléphone n'a pas ce réglage."); }
+        });
+    }
+    /** Demande l'accord d'Android. Seulement si un ordinateur confirmé regarde. Réponse : canalEntier("ouvert" | "refus" | "fini", raison). */
+    @JavascriptInterface public void entierDemander() {
+        act.runOnUiThread(() -> {
+            if (!flux.ouvert()) { entierDit("refus", "Aucun ordinateur ne regarde."); return; }
+            if (!ServiceEcran.boutonPermis(act)) { entierDit("sansbouton", ""); return; }
+            try {
+                android.media.projection.MediaProjectionManager m = (android.media.projection.MediaProjectionManager) act.getSystemService(Activity.MEDIA_PROJECTION_SERVICE);
+                // Android 14 propose sinon « une seule appli » en premier : on demande bien l'écran entier
+                android.content.Intent i = android.os.Build.VERSION.SDK_INT >= 34 ? m.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()) : m.createScreenCaptureIntent();
+                act.startActivityForResult(i, DEMANDE_ENTIER);
+            } catch (RuntimeException e) { entierDit("refus", "Ce téléphone ne sait pas montrer tout son écran."); }
+        });
+    }
+    @JavascriptInterface public void entierArreter() { ServiceEcran.arreter(); }
+    private void entierDit(String etat, String raison) { signalJs("window.canalEntier&&window.canalEntier(" + org.json.JSONObject.quote(etat) + "," + org.json.JSONObject.quote(raison) + ")"); }
+
+    /** À appeler depuis onActivityResult de l'hôte. Vrai si la réponse était pour nous. */
+    public boolean resultat(int demande, int resultat, android.content.Intent accord) {
+        if (demande == DEMANDE_BOUTON) { entierDit(ServiceEcran.boutonPermis(act) ? "bouton" : "sansbouton", ""); return true; }
+        if (demande != DEMANDE_ENTIER) return false;
+        if (resultat != Activity.RESULT_OK || accord == null) { entierDit("refus", ""); return true; }
+        if (!flux.ouvert()) { entierDit("refus", "L'ordinateur est parti."); return true; }
+        try {
+            ServiceEcran.lancer(act, resultat, accord, new ServiceEcran.Suivi() {
+                @Override public void ouvert() { entierDit("ouvert", ""); }
+                @Override public void fini(String raison, boolean parUtilisateur) {
+                    if (parUtilisateur) { flux.fermer(); capture.arreter(); }   // coupure franche, sans attendre la page
+                    entierDit(parUtilisateur ? "coupe" : "fini", raison);
+                }
+            });
+        } catch (RuntimeException e) { entierDit("refus", "Android a refusé : " + e.getClass().getSimpleName()); }
+        return true;
+    }
 
     /** Ancien fonctionnement : servir aussi le code de l'appli en clair (GET /www/…). */
     public void servirFichiersEnClair(boolean oui) { serveur.servirFichiers(oui); }

@@ -97,3 +97,22 @@ const canal = CanalTelephone.creer({ …, flux: flux, max: 3, hote: () => ({ mod
   jeton n'est pas celui d'un ordinateur connecté. Le jeton passe en clair : sans la clé, il ne donne que du bruit.
 - Opération réservée du canal : `_flux`.
 - **À la charge de l'appli** : dire combien d'ordinateurs regardent, et offrir une coupure immédiate (`canal.couper()`).
+
+## Ajouts de la 0.6.0 (rétrocompatibles) : tout le téléphone
+
+Fichier Java de plus : `ServiceEcran.java`. Il faut `compileSdk` 34 ou plus. Manifeste :
+
+```xml
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />   <!-- le bouton « Arrêter » -->
+<service android:name="fr.utillage.ecran.ServiceEcran" android:exported="false" android:foregroundServiceType="mediaProjection" />
+```
+Dans `onActivityResult` : `if (canal != null && canal.resultat(demande, resultat, donnees)) return;`
+
+- `NBCanal.entierPossible()`, `entierBouton()`, `entierReglage()`, `entierDemander()`, `entierArreter()`.
+- `window.canalEntier(etat, raison)` : `sansbouton` (autorisation à donner), `bouton` (donnée), `ouvert`, `refus`, `fini`
+  (Android l'a arrêté : l'image revient à l'appli seule), `coupe` (l'utilisateur a touché « Arrêter » : **appelle
+  `canal.couper()`**).
+- **À la charge de l'appli** : prévenir avant, en clair, que notifications, messages et codes seront visibles.
+- Les applis protégées (banque, vidéo payante) apparaissent en noir : c'est Android qui l'impose.
