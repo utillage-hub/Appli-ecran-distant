@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 0.4.1 — 26/12/2026
+- **« Interdit » en partage de connexion, corrigé** : le téléphone relié à un Wi-Fi et partageant sa connexion affichait
+  l'adresse du Wi-Fi, puis refusait les appareils du partage. Il accepte maintenant tout voisin direct, sur chacun de ses
+  réseaux locaux et avec leur vrai masque (les réseaux plus larges que /24 étaient refusés aussi). Données mobiles et
+  VPN restent refusés ; QR code et code à 6 chiffres inchangés.
+- La page de refus dit quoi faire au lieu d'afficher « Interdit ». Partages par USB et par Bluetooth nommés.
+- Essai : `tests/acces.sh`, vrai serveur Java sur des réseaux séparés. IPv6 et vrai téléphone : pas encore essayés.
+
 ## 0.4.0 — 18/12/2026
 - **« Précédent » ne déconnecte plus** : sur l'ordinateur, le bouton Précédent du navigateur (ou le
   balayage du pavé tactile) agit comme le bouton retour du téléphone dans l'application
