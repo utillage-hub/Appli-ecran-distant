@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 0.6.1 — 26/12/2026
+- **« Interdit » en partage de connexion, corrigé** : le téléphone relié à un Wi-Fi et partageant sa connexion affichait
+  l'adresse du Wi-Fi, puis refusait les appareils du partage. Il accepte maintenant tout voisin direct, sur chacun de ses
+  réseaux locaux et avec leur vrai masque (les réseaux plus larges que /24 étaient refusés aussi). Données mobiles et
+  VPN restent refusés ; QR code et code à 6 chiffres inchangés.
+- La page de refus dit quoi faire au lieu d'afficher « Interdit ». Partages par USB et par Bluetooth nommés.
+- Essai : `tests/acces.sh`, vrai serveur Java sur des réseaux séparés. IPv6 et vrai téléphone : pas encore essayés.
+
 ## 0.6.0 — 26/12/2026
 - **Tout le téléphone** : autres applis, accueil, notifications. Android demande l'accord à chaque fois. Seulement quand un
   ordinateur confirmé par le code à 6 chiffres regarde ; dès que le dernier part, la projection s'arrête.

@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Canal chiffré (Appli-ecran-distant) : petit serveur HTTP sur l'adresse Wi-Fi du téléphone.
  * - n'écoute que sur l'adresse du réseau local (pas sur toutes les interfaces) ;
- * - n'accepte que des clients d'adresses privées du même réseau ;
+ * - n'accepte que des voisins directs, sur un des réseaux locaux du téléphone (Wi-Fi, partage de connexion…) ;
  * - GET / : la page d'appairage de l'ordinateur (seule chose envoyée en clair) ;
  * - POST /api/hello|poll|rpc : transmis tel quel à window.canalNatif dans l'appli,
  *   qui fait tout le travail de sécurité (appairage, chiffrement de bout en bout).
@@ -93,7 +93,7 @@ public class CanalServeur {
             for (NetworkInterface ni : Collections.list(all)) {
                 String n = "";
                 try { n = ni.getName() == null ? "" : ni.getName(); } catch (Exception ignored) { }
-                if (n.startsWith("lo") || n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("dummy") || n.startsWith("tun") || n.startsWith("ipsec") || n.startsWith("v4-") || n.startsWith("clat")) continue;
+                if (horsReseauLocal(n)) continue;
                 boolean wifi = n.startsWith("wlan") || n.startsWith("swlan") || n.startsWith("ap") || n.startsWith("softap") || n.startsWith("eth");
                 java.util.Enumeration<InetAddress> as;
                 try { as = ni.getInetAddresses(); } catch (Exception e) { continue; }
@@ -124,7 +124,7 @@ public class CanalServeur {
             java.util.Enumeration<NetworkInterface> all = NetworkInterface.getNetworkInterfaces();
             if (all != null) for (NetworkInterface ni : Collections.list(all)) {
                 String n = ""; try { n = ni.getName() == null ? "" : ni.getName(); } catch (Exception ignored) { }
-                if (n.startsWith("lo") || n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("dummy") || n.startsWith("tun") || n.startsWith("ipsec") || n.startsWith("v4-") || n.startsWith("clat")) continue;
+                if (horsReseauLocal(n)) continue;
                 boolean ap = n.startsWith("ap") || n.startsWith("softap") || n.startsWith("swlan"), eth = n.startsWith("eth"), wifi = n.startsWith("wlan") || ap || eth;
                 java.util.Enumeration<InetAddress> as; try { as = ni.getInetAddresses(); } catch (Exception e) { continue; }
                 if (as == null) continue;
@@ -133,7 +133,7 @@ public class CanalServeur {
                     boolean v4 = a instanceof Inet4Address;
                     if (v4 && !a.isSiteLocalAddress()) continue;
                     if (!v4 && !wifi) continue;
-                    String nom = (ap || (v4 && host(a).startsWith("192.168.43.")) ? "Partage de connexion" : eth ? "Câble réseau" : wifi ? "Wi-Fi" : "Autre réseau") + (v4 ? "" : " (IPv6)");
+                    String nom = (ap || (v4 && host(a).startsWith("192.168.43.")) ? "Partage de connexion" : eth ? "Câble réseau" : wifi ? "Wi-Fi" : n.startsWith("rndis") || n.startsWith("usb") || n.startsWith("ncm") ? "Partage par USB" : n.startsWith("bt-pan") ? "Partage par Bluetooth" : "Autre réseau") + (v4 ? "" : " (IPv6)");
                     JSONObject o = new JSONObject(); o.put("ip", host(a)); o.put("nom", nom); o.put("interface", n); out.put(o);
                 }
             }
@@ -241,19 +241,55 @@ public class CanalServeur {
         if (l != null) l.countDown();
     }
 
+    /**
+     * L'appareil est-il un voisin direct du téléphone ? On compare à TOUS les réseaux locaux du téléphone (Wi-Fi,
+     * partage de connexion, USB, câble) avec leur vrai masque, et non à la seule adresse affichée : avec le Wi-Fi et
+     * le partage actifs ensemble, l'adresse affichée est celle du Wi-Fi alors que l'autre appareil est sur le partage.
+     * Données mobiles et VPN restent refusés. Le QR code et le code à 6 chiffres restent obligatoires.
+     */
     private boolean allowed(InetAddress client) {
         if (client == null) return false;
         if (client.isLoopbackAddress()) return true;
-        if (addr == null) return false;
-        byte[] a = addr.getAddress(), b = client.getAddress();
-        if (addr instanceof Inet4Address) {
-            if (!(client instanceof Inet4Address) || !client.isSiteLocalAddress()) return false;
-            return a[0] == b[0] && a[1] == b[1] && a[2] == b[2]; // même réseau /24
-        }
-        if (client instanceof Inet4Address || b.length != 16) return false;
-        if (client.isLinkLocalAddress()) return true;                    // voisin direct sur le même lien
-        for (int i = 0; i < 8; i++) if (a[i] != b[i]) return false;      // même réseau /64
+        boolean v4 = client instanceof Inet4Address;
+        if (v4 && !client.isSiteLocalAddress()) return false;
+        if (!v4 && client.isLinkLocalAddress()) return !(addr instanceof Inet4Address);   // voisin direct sur le même lien
+        if (addr != null && memeReseau(addr, client, v4 ? 24 : 64)) return true;
+        try {
+            java.util.Enumeration<NetworkInterface> all = NetworkInterface.getNetworkInterfaces();
+            if (all != null) for (NetworkInterface ni : Collections.list(all)) {
+                String n = ""; try { n = ni.getName() == null ? "" : ni.getName(); } catch (Exception ignored) { }
+                if (horsReseauLocal(n)) continue;
+                java.util.List<java.net.InterfaceAddress> as; try { as = ni.getInterfaceAddresses(); } catch (Exception e) { continue; }
+                if (as != null) for (java.net.InterfaceAddress ia : as) {
+                    if (ia == null || ia.getAddress() == null) continue;
+                    int bits = ia.getNetworkPrefixLength();
+                    if (v4 ? bits < 8 || bits > 30 : bits < 48 || bits > 126) bits = v4 ? 24 : 64;   // masque absent ou absurde
+                    if (memeReseau(ia.getAddress(), client, bits)) return true;
+                }
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    static boolean memeReseau(InetAddress moi, InetAddress lui, int bits) {
+        byte[] a = moi.getAddress(), b = lui.getAddress();
+        if (a.length != b.length) return false;
+        for (int i = 0; i < bits; i++) if (((a[i / 8] ^ b[i / 8]) >> (7 - i % 8) & 1) != 0) return false;
         return true;
+    }
+
+    /** Interfaces qui ne mènent pas à un réseau local : boucle, données mobiles, VPN, traductions internes. */
+    private static boolean horsReseauLocal(String n) {
+        for (String d : new String[]{"lo", "rmnet", "ccmni", "dummy", "tun", "ppp", "ipsec", "v4-", "clat"}) if (n.startsWith(d)) return true;
+        return false;
+    }
+
+    /** Page de refus : dire quoi faire, plutôt qu'un simple « Interdit ». */
+    private static byte[] refus(InetAddress client) {
+        return ("<!DOCTYPE html><html lang=\"fr\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Pas sur le même réseau</title>"
+            + "<body style=\"font:17px/1.5 system-ui,sans-serif;max-width:34em;margin:12vh auto;padding:0 24px;color:#171a2c;background:#fff\"><h1 style=\"font-size:26px;line-height:1.2\">Cet appareil n'est pas sur le réseau du téléphone</h1>"
+            + "<p>Relie-le au même Wi-Fi que le téléphone, ou à son partage de connexion. Si un VPN est actif sur cet appareil, coupe-le. Puis recharge cette page.</p>"
+            + "<p style=\"color:#555c74\">Adresse de cet appareil, vue par le téléphone : " + host(client) + "</p>").getBytes(StandardCharsets.UTF_8);
     }
 
     private boolean tooMany(String ip) {
@@ -277,11 +313,16 @@ public class CanalServeur {
     public void flux(FluxImages f) { flux = f; }
     private static final java.util.regex.Pattern FLUX = java.util.regex.Pattern.compile("/flux/([A-Za-z0-9_-]{22})/([0-9]{1,15})");
 
+    /** Lire l'en-tête avant de refuser : fermer sans l'avoir lu peut couper la réponse en route. */
+    private static void lireRequete(Socket s) {
+        try { s.setSoTimeout(1500); InputStream in = s.getInputStream(); String l; int n = 0; while ((l = readLine(in)) != null && l.length() > 0 && ++n < 60) { } } catch (Exception ignored) { }
+    }
+
     private void handle(Socket s) {
         try (Socket sock = s) {
             InetAddress client = sock.getInetAddress();
             OutputStream out = sock.getOutputStream();
-            if (!allowed(client)) { send(out, 403, "text/plain", "Interdit".getBytes(StandardCharsets.UTF_8)); return; }
+            if (!allowed(client)) { lireRequete(sock); send(out, 403, "text/html; charset=utf-8", refus(client)); return; }
             if (tooMany(client.getHostAddress())) { send(out, 429, "text/plain", "Trop de requêtes".getBytes(StandardCharsets.UTF_8)); return; }
             InputStream in = new BufferedInputStream(sock.getInputStream());
             String line = readLine(in);
